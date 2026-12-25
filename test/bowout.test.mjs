@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import net from "node:net";
+import { describe, it } from "node:test";
+
+const entry = new URL("../src/index.mjs", import.meta.url).href;
+
+/** Runs `code` as its own process, sends the signals once it prints "ready", and reports how it ended. */
+async function run(code, { signals = ["SIGTERM"], type = "module", onReady } = {}) {
+  const setup = type === "module" ? `import { bowout } from ${JSON.stringify(entry)};` : `const { bowout } = require(${JSON.stringify(new URL(entry).pathname)});`;
+  const child = spawn(process.execPath, [`--input-type=${type}`, "-e", `${setup}\nsetInterval(() => {}, 1000); // A service that keeps running.\nconst never = () => new Promise(() => {});\n${code}\nconsole.log("ready");`]);
+  let out = "", err = "", started;
+  child.stderr.on("data", d => { err += d; });
+  child.stdout.on("data", async d => {
+    out += d;
+    if (started || !out.includes("ready")) return;
+    started = performance.now();
+    await onReady?.(out);
+    for (const signal of signals) { child.kill(signal); await new Promise(r => setTimeout(r, 150)); }
+  });
+  const guard = setTimeout(() => child.kill("SIGKILL"), 10_000);
+  const [exitCode, killedBy] = await new Promise(r => child.once("close", (...end) => r(end)));
+  clearTimeout(guard);
+  return { exitCode, killedBy, out, err, ms: performance.now() - started };
+}
+
+/** A database that accepts connections and never answers. */
+async function frozenDatabase() {
+  const server = net.createServer(socket => socket.on("error", () => {})).listen(0, "127.0.0.1");
+  await new Promise(r => server.once("listening", r));
+  return { port: server.address().port, stop: () => server.close() };
+}
+
+describe("bowout", { concurrency: 4 }, () => {
+  it("runs the steps in order and exits with 0", async () => {
+    const r = await run(`
+      bowout().step("first", async () => { await new Promise(r => setTimeout(r, 100)); console.log("1"); }).step("second", () => console.log("2"));`);
+    assert.equal(r.exitCode, 0);
+    assert.match(r.out, /1\n2\n/);
+    assert.match(r.err, /SIGTERM, closing 2 steps in at most 8s\n  ✓ first   0\.1s\n  ✓ second  0s\nbowout: exiting after 0\.1s\n$/);
+  });
+
+  it("waits for the requests a server is still answering", async () => {
+    let answer;
+    const r = await run(`
+      import http from "node:http";
+      const server = http.createServer((_, res) => setTimeout(() => res.end("finished"), 600)).listen(0, "127.0.0.1");
+      await new Promise(r => server.once("listening", r));
+      console.log("port=" + server.address().port);
+      bowout().step("server", () => server.close()).step("after", () => console.log("after"));`, {
+      onReady: async out => {
+        answer = fetch(`http://127.0.0.1:${/port=(\d+)/.exec(out)[1]}/`).then(res => res.text());
+        await new Promise(r => setTimeout(r, 200));
+      },
+    });
+    assert.equal(await answer, "finished");
+    assert.equal(r.exitCode, 0);
+    // Without dropping the idle keep-alive connection this takes several seconds.
+    assert.match(r.err, /✓ server  0\.[3-6]s/);
+  });
+
+  it("counts the clients that keep a server open", async () => {
+    const r = await run(`
+      import http from "node:http";
+      const server = http.createServer(() => {}).listen(0, "127.0.0.1");
+      await new Promise(r => server.once("listening", r));
+      console.log("port=" + server.address().port);
+      bowout({ limit: "400ms" }).step("server", () => server.close());`, {
+      onReady: async out => {
+        fetch(`http://127.0.0.1:${/port=(\d+)/.exec(out)[1]}/`).catch(() => {});
+        await new Promise(r => setTimeout(r, 200));
+      },
+    });
+    assert.equal(r.exitCode, 1);
+    assert.match(r.err, /✗ server  stuck, gave up after 0\.4s\n    1 client still connected/);
+  });
+
+  it("does not wait for a server that was never started or is already closed", async () => {
+    const r = await run(`
+      import http from "node:http";
+      const closed = http.createServer().listen(0); await new Promise(r => closed.once("listening", r));
+      await new Promise(r => closed.close(r));
+      bowout().step("never started", () => http.createServer().close()).step("already closed", async () => closed);`);
+    assert.equal(r.exitCode, 0);
+    assert.ok(r.ms < 1500, `${r.ms}`);
+  });
+
+  it("gives up on a stuck step, names the connection, and still runs the next one", async () => {
+    const db = await frozenDatabase();
+    const r = await run(`
+      import net from "node:net";
+      const db = net.connect(${db.port}, "127.0.0.1"); await new Promise(r => db.once("connect", r));
+      bowout({ limit: "1s" })
+        .step("database", () => new Promise(r => { db.write("bye"); db.once("data", r); }))
+        .step("logs", () => console.log("logs sent"));`);
+    db.stop();
+    assert.equal(r.exitCode, 1);
+    assert.match(r.out, /logs sent/);
+    assert.match(r.err, new RegExp(`✗ database  stuck, gave up after 0\\.5s\\n    still connected to 127\\.0\\.0\\.1:${db.port}\\n  ✓ logs`));
+    assert.match(r.err, /1 step did not finish/);
+  });
+
+  it("stays inside the limit when every step is stuck", async () => {
+    const r = await run(`bowout({ limit: 900 }).step("a", never).step("b", never).step("c", never);`);
+    assert.equal(r.exitCode, 1);
+    assert.equal(r.err.match(/gave up after 0\.3s/g)?.length, 3, r.err);
+    assert.ok(r.ms >= 850 && r.ms < 1600, `${r.ms}`);
+  });
+
+  it("uses a step's own limit, but never more than the total", async () => {
+    const r = await run(`bowout({ limit: "1s" }).step("short", never, { limit: "200ms" }).step("long", never, { limit: "1m" });`);
+    assert.match(r.err, /short  stuck, gave up after 0\.2s/);
+    assert.match(r.err, /long   stuck, gave up after 0\.8s/);
+  });
+
+  it("reports a failed step and carries on", async () => {
+    const r = await run(`
+      bowout().step("throws", () => { throw new Error("no connection"); }).step("rejects", async () => { throw "plain text"; }).step("last", () => console.log("last"));`);
+    assert.equal(r.exitCode, 1);
+    assert.match(r.err, /✗ throws   failed after 0s: no connection\n  ✗ rejects  failed after 0s: plain text\n  ✓ last/);
+    assert.match(r.out, /last/);
+  });
+
+  it("tells a stuck step to stop, and survives it failing afterwards", async () => {
+    const r = await run(`
+      bowout({ limit: "600ms" })
+        .step("job", ({ signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => { console.log("told to stop"); reject(signal.reason); })))
+        .step("last", () => new Promise(r => setTimeout(r, 100)));`);
+    assert.match(r.out, /told to stop/);
+    assert.match(r.err, /✓ last/);
+    assert.equal(r.exitCode, 1);
+  });
+
+  it("exits at once on a second signal", async () => {
+    const r = await run(`bowout({ limit: "9s" }).step("stuck", never);`, { signals: ["SIGTERM", "SIGINT"] });
+    assert.equal(r.exitCode, 130);
+    assert.match(r.err, /SIGINT again, exiting now/);
+    assert.ok(r.ms < 1500, `${r.ms}`);
+  });
+
+  it("can be started from code, once, with an exit code", async () => {
+    const r = await run(`const app = bowout().step("only", () => console.log("closing")); app.exit(3, "bad config"); app.exit(4);`, { signals: [] });
+    assert.equal(r.exitCode, 3);
+    assert.equal(r.out.match(/closing/g).length, 1);
+    assert.match(r.err, /bowout: bad config, closing 1 step/);
+  });
+
+  it("does not start twice when a step asks for an exit", async () => {
+    const r = await run(`const app = bowout().step("asks again", () => { console.log("closing"); app.exit(5); });`);
+    assert.equal(r.exitCode, 0);
+    assert.equal(r.out.match(/closing/g).length, 1);
+  });
+
+  it("hands every line to a custom logger as data, and ignores a logger that throws", async () => {
+    const r = await run(`bowout({ limit: 300, log: (line, entry) => { console.log(JSON.stringify(entry)); throw new Error("logger"); } }).step("stuck", never);`);
+    const entries = r.out.split("\n").filter(l => l.startsWith("{")).map(l => JSON.parse(l));
+    assert.deepEqual(entries.map(e => e.type), ["start", "step", "end"]);
+    assert.equal(entries[1].status, "stuck");
+    assert.deepEqual([entries[1].connections, entries[1].clients], [[], 0]);
+    assert.equal(entries[2].exitCode, 1);
+    assert.equal(r.err, "");
+  });
+
+  it("explains wrong usage", async () => {
+    const r = await run(`
+      const fails = f => { try { f(); console.log("no error"); } catch (e) { console.log(e.message); } };
+      fails(() => bowout({ limit: "20 seconds" }));
+      fails(() => bowout({ limit: 0 }));
+      const app = bowout();
+      fails(() => bowout());
+      fails(() => app.step("no function"));`);
+    assert.match(r.out, /"20 seconds" is not a time limit.*\n.*"0" is not a time limit.*\n.*already set up.*\n.*use \.step/);
+  });
+
+  it("works with require()", async () => {
+    const r = await run(`bowout().step("only", () => {});`, { type: "commonjs" });
+    assert.equal(r.exitCode, 0, r.err);
+    assert.match(r.err, /✓ only/);
+  });
+});

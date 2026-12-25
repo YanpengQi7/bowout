@@ -1,0 +1,47 @@
+/** Milliseconds, or text such as "500ms", "20s" or "1m". */
+export type Limit = number | `${number}ms` | `${number}s` | `${number}m`;
+
+export type Entry =
+  | { type: "start"; reason: string; limitMs: number }
+  | {
+      type: "step";
+      step: string;
+      status: "done" | "failed" | "stuck";
+      ms: number;
+      limitMs: number;
+      /** Set when the status is "failed". */
+      error?: unknown;
+      /** Set when the status is "stuck": addresses the process is still connected to. */
+      connections?: string[];
+      /** Set when the status is "stuck": how many clients are still connected to this process. */
+      clients?: number;
+    }
+  | { type: "end"; ms: number; unfinished: number; exitCode: number }
+  | { type: "forced"; signal: NodeJS.Signals };
+
+export interface Options {
+  /** Time for all steps together. Default: "8s", because `docker stop` kills the process after 10 seconds. */
+  limit?: Limit;
+  /** Signals that start the shutdown. Default: SIGTERM and SIGINT. A second signal exits at once. */
+  signals?: NodeJS.Signals[];
+  /** Receives every report line and the same facts as data. Default: writes the line to stderr. `false` turns it off. */
+  log?: ((line: string, entry: Entry) => void) | false;
+}
+
+export interface StepOptions {
+  /** Time for this step. Default: an equal share of the time that is left. */
+  limit?: Limit;
+}
+
+export interface Bowout {
+  /**
+   * Adds a step. Steps run one after another, in the order they were added.
+   * A step is finished when the returned promise settles. If it returns a `net`, `http` or `https` server,
+   * it is finished when that server has closed.
+   */
+  step(name: string, close: (context: { signal: AbortSignal }) => unknown, options?: StepOptions): Bowout;
+  /** Starts the shutdown from your own code. */
+  exit(code?: number, reason?: string): Promise<never>;
+}
+
+export function bowout(options?: Options): Bowout;
