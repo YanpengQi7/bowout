@@ -2,33 +2,44 @@
 
 **Your service gets the signal to shut down. The database stops answering. Now what?**
 
-`bowout` closes a Node.js service step by step. A stuck step cannot hold up the others, the process always leaves on time, and the log says which step got stuck and what it was connected to.
+`bowout` closes a Node.js service step by step. A stuck step cannot hold up the others, the process leaves on time, and the log says which step got stuck and what it was connected to.
+
+[![Two shops at closing time. The one without a time limit was killed after 30 seconds and says nothing. The one with bowout closed after 8 seconds and printed which step was stuck.](docs/preview.svg)](https://yanpengqi7.github.io/bowout/)
+
+<sub>A simulation. <a href="https://yanpengqi7.github.io/bowout/">Try it in your browser</a>.</sub>
 
 ```js
 import { bowout } from "bowout";
 
-bowout({ limit: "8s" })
+bowout({ limit: "4s" })
   .step("stop taking requests", () => server.close())
-  .step("finish running jobs", () => worker.close())
-  .step("close the database", () => db.end());
+  .step("save usage", () => pool.query("INSERT INTO usage VALUES (1)"))
+  .step("close Postgres", () => pool.end())
+  .step("close Redis", () => redis.quit())
+  .step("send logs", () => logger.flush());
 ```
 
+This is what it prints when a real Postgres is frozen:
+
 ```
-bowout: SIGTERM, closing 3 steps in at most 8s
+bowout: SIGTERM, closing 5 steps in at most 4s
   ✓ stop taking requests  0s
-  ✓ finish running jobs   1.2s
-  ✗ close the database    stuck, gave up after 6.8s
-    still connected to 127.0.0.1:64704
-bowout: exiting after 8s, 1 step did not finish
+  ✗ save usage            stuck, gave up after 1s
+    still connected to 127.0.0.1:32768, 127.0.0.1:32769
+  ✗ close Postgres        stuck, gave up after 1s
+    still connected to 127.0.0.1:32768, 127.0.0.1:32769
+  ✓ close Redis           0s
+  ✓ send logs             0s
+bowout: exiting after 2s, 2 steps did not finish
 ```
 
-<sub>Real output of <code>node examples/frozen-database.mjs</code>.</sub>
+With plain `await`s instead, the same service was still waiting after 15 seconds and never sent its logs. Both runs are [tests](test/services/services.test.mjs) that run on every push.
 
 Not on npm yet. No dependencies. Types included. Node.js 22.12 or newer, with `import` or `require()`.
 
 ## Why
 
-A database that is down refuses connections, and most code handles that. A database that is frozen keeps the connection open and never answers, so `await db.end()` waits forever. The process stays until the platform kills it, and nothing in the log says why.
+A database that is down refuses connections, and most code handles that. A database that is frozen keeps the connection open and never answers, so the last write before exit, or `redis.quit()`, has nothing to end its wait. The process stays until the platform kills it, and nothing in the log says why.
 
 The same problem in projects that many people run:
 
@@ -70,7 +81,8 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 - Code that blocks the event loop, such as an endless `while` loop, also blocks bowout. Only the platform can stop that.
 - It does not handle crashes. An uncaught error still ends the process immediately.
 - A step that is given up on may leave work unfinished. The report tells you which one, not what was lost.
-- The addresses in the report come from an internal Node.js function. If Node.js removes it, that line disappears and the rest keeps working.
+- The report lists every open connection, not only the one that is stuck.
+- The addresses come from an internal Node.js function. If Node.js removes it, that line disappears and the rest keeps working.
 
 ## Compared with
 

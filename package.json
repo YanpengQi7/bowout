@@ -6,6 +6,8 @@
   "license": "MIT",
   "author": "Yanpeng Qi",
   "repository": { "type": "git", "url": "git+https://github.com/YanpengQi7/bowout.git" },
+  "homepage": "https://yanpengqi7.github.io/bowout/",
+  "bugs": "https://github.com/YanpengQi7/bowout/issues",
   "type": "module",
   "exports": { ".": { "types": "./src/index.d.ts", "default": "./src/index.mjs" } },
   "types": "./src/index.d.ts",
@@ -14,6 +16,7 @@
   "engines": { "node": ">=22.12" },
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "test:services": "node --test test/services/*.test.mjs",
     "prepublishOnly": "npm test"
   }
 }

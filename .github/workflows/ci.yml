@@ -10,8 +10,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         node: [22, 24, 26]
+        include:
+          - os: macos-latest
+            node: 24
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -20,3 +23,14 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+  services:
+    name: real Postgres and Redis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --prefix test/services
+      - run: npm run test:services

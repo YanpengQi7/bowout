@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Clients for the tests against real services. bowout itself has no dependencies.",
+  "dependencies": { "ioredis": "6.2.0", "pg": "8.23.1" }
+}

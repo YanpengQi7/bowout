@@ -43,6 +43,7 @@
   .how { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 56px; align-items: start; }
   .how h2 { font: 600 26px/1.15 var(--sign); margin: 0 0 10px; }
   .how p { margin: 0 0 12px; color: var(--muted); }
+  a { color: var(--lamp); }
   pre { margin: 0; background: #141a1c; padding: 18px; border-radius: 4px; overflow-x: auto; font: 13.5px/1.7 var(--mono); color: var(--cream); }
 
   .glow, .person, .shutter, .glass, .card, .dark { transition: all .5s ease; }
@@ -99,13 +100,14 @@
       <h2>One stuck step cannot use up everyone's time</h2>
       <p>Steps run in order. Each gets an equal share of the time that is left, so a frozen database cannot stop your logs from being sent.</p>
       <p>When a step gets stuck, bowout names it, lists the addresses the process is still connected to, and moves on.</p>
+      <p><a href="https://github.com/YanpengQi7/bowout">Read the code on GitHub</a></p>
     </div>
 <pre>import { bowout } from "bowout";
 
 bowout({ limit: "8s" })
   .step("stop taking requests", () =&gt; server.close())
   .step("finish running jobs", () =&gt; worker.close())
-  .step("close the database", () =&gt; db.end());</pre>
+  .step("save to the database", () =&gt; saveUsage());</pre>
   </div>
 </main>
 
@@ -114,7 +116,7 @@ const LIMIT = 8, KILL = 30, SPEED = 4;
 const STEPS = [
   { name: "stop taking requests", takes: 0.2, done: "door-closed" },
   { name: "finish running jobs", takes: 1.4, done: "served", stuck: "job-stuck", why: "2 clients still connected" },
-  { name: "close the database", takes: 0.3, done: "db-closed", stuck: "db-stuck", why: "still connected to 10.0.4.12:5432" },
+  { name: "save to the database", takes: 0.3, done: "db-closed", stuck: "db-stuck", why: "still connected to 10.0.4.12:5432" },
 ];
 
 const person = (x, h, color) => `<g class="person"><circle cx="${x}" cy="${257 - h}" r="9" fill="#3a2a22"/><path d="M${x - 13} 252 v-${h - 26} q0 -13 13 -13 q13 0 13 13 v${h - 26}z" fill="${color}"/></g>`;

@@ -21,8 +21,8 @@ const job = new Promise(resolve => setTimeout(resolve, 1200));
 bowout()
   .step("stop taking requests", () => server.close())
   .step("finish running jobs", () => job)
-  .step("close the database", () => new Promise(resolve => {
-    db.write("goodbye");
+  .step("save to the database", () => new Promise(resolve => {
+    db.write("usage: 42 requests");
     db.once("data", resolve); // The answer never comes.
   }));
 
