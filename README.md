@@ -4,7 +4,11 @@
 
 `bowout` closes a Node.js service step by step. A stuck step cannot hold up the others, the process leaves on time, and the log says which step got stuck and what it was connected to.
 
-[![Two shops at closing time. The one without a time limit was killed after 30 seconds and says nothing. The one with bowout closed after 8 seconds and printed which step was stuck.](docs/preview.svg)](https://yanpengqi7.github.io/bowout/)
+```sh
+npm install bowout
+```
+
+[![Two shops at closing time. The one without a time limit was killed after 30 seconds and says nothing. The one with bowout closed after 8 seconds and printed which step was stuck.](https://yanpengqi7.github.io/bowout/preview.svg)](https://yanpengqi7.github.io/bowout/)
 
 <sub>A simulation. <a href="https://yanpengqi7.github.io/bowout/">Try it in your browser</a>.</sub>
 
@@ -33,9 +37,9 @@ bowout: SIGTERM, closing 5 steps in at most 4s
 bowout: exiting after 2s, 2 steps did not finish
 ```
 
-With plain `await`s instead, the same service was still waiting after 15 seconds and never sent its logs. Both runs are [tests](test/services/services.test.mjs) that run on every push.
+With plain `await`s instead, the same service was still waiting after 15 seconds and never sent its logs. Both runs are [tests](https://github.com/YanpengQi7/bowout/blob/main/test/services/services.test.mjs) that run on every push.
 
-Not on npm yet. No dependencies. Types included. Node.js 22.12 or newer, with `import` or `require()`.
+No dependencies. Types included. Node.js 22.12 or newer, with `import` or `require()`.
 
 ## Why
 
