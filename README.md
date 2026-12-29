@@ -39,6 +39,12 @@ bowout: exiting after 2s, 2 steps did not finish
 
 With plain `await`s instead, the same service was still waiting after 15 seconds and never sent its logs. Both runs are [tests](https://github.com/YanpengQi7/bowout/blob/main/test/services/services.test.mjs) that run on every push.
 
+To see it without Docker or a database, run the example against a stand-in that never answers. It takes 8 seconds:
+
+```sh
+git clone https://github.com/YanpengQi7/bowout && node bowout/examples/frozen-database.mjs
+```
+
 No dependencies. Types included. Node.js 22.12 or newer, with `import` or `require()`.
 
 ## Why
@@ -99,6 +105,14 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 | Closes after an uncaught error | No | Yes | No |
 
 If one function and one limit are enough for you, close-with-grace is a good choice.
+
+## Related
+
+All of these are about one problem: a dependency that hangs without disconnecting.
+
+- [outage-proof](https://github.com/YanpengQi7/outage-proof) checks whether your Node.js app can shut down while a service is silent, and breaks its services in other ways too.
+- [inference-outage-lab](https://github.com/YanpengQi7/inference-outage-lab) measures what users see when an LLM server hangs.
+- [flake8-tmo](https://github.com/YanpengQi7/flake8-tmo) finds Python clients that would wait forever.
 
 ## License
 
