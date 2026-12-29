@@ -58,7 +58,7 @@ The same problem in projects that many people run:
 | new-api (Go) | Shutdown, while saving usage data to a silent database | [#8798](https://github.com/QuantumNous/new-api/issues/8798), confirmed and fixed |
 | n8n | Shutdown, until n8n's own timeout, when Postgres goes silent | [#48549](https://github.com/n8n-io/n8n/issues/48549), fix proposed |
 | BullMQ | `Queue.close()` and `Worker.close()`, when Redis goes silent | [#5399](https://github.com/taskforcesh/bullmq/issues/5399), fix proposed |
-| pg-boss | `stop()`, when Postgres goes silent | [#1084](https://github.com/timgit/pg-boss/pull/1084), fix proposed |
+| pg-boss | `stop()`, when Postgres goes silent | [#1084](https://github.com/timgit/pg-boss/pull/1084), fix merged on December 29, 2026 |
 
 I reported these. The projects do not use bowout.
 
