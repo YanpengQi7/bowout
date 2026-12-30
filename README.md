@@ -90,7 +90,7 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 
 `.step(name, close, { limit: "2s" })` sets a limit for one step. A long one can use up the time that is kept for later steps. `close` receives `{ signal }`, an `AbortSignal` that fires when the step runs out of time.
 
-`.exit(code, reason)` starts the same shutdown from your own code.
+`.exit(code, reason)` starts the same shutdown from your own code. It also takes an error, as in `main().catch(app.exit)`: the error is printed and the exit code is 1.
 
 ## Limits
 

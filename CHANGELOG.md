@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **The process could stay forever after the shutdown, until the platform killed it.** This happened when an `"exit"` listener threw, when `log` returned a promise that rejected, when `.exit()` got something that is not a number, as in `main().catch(app.exit)`, or when a step threw a value that cannot be turned into text.
+
+Added:
+
+- `.exit()` accepts an error. It is printed, the steps run, and the exit code is 1.
+
 ## 0.2.0 (December 30, 2026)
 
 Fixed:

@@ -16,7 +16,7 @@ export type Entry =
       /** Set when the status is "stuck": how many clients are still connected to this process. */
       clients?: number;
     }
-  /** An error that nothing caught. The shutdown goes on. */
+  /** An error that nothing caught, or that was given to `exit()`. The shutdown goes on. */
   | { type: "error"; error: unknown }
   | { type: "end"; ms: number; unfinished: number; exitCode: number }
   | { type: "forced"; signal: NodeJS.Signals };
@@ -47,8 +47,8 @@ export interface Bowout {
    * it is finished when that server has closed.
    */
   step(name: string, close: (context: { signal: AbortSignal }) => unknown, options?: StepOptions): Bowout;
-  /** Starts the shutdown from your own code. */
-  exit(code?: number, reason?: string): Promise<never>;
+  /** Starts the shutdown from your own code. An `Error` instead of a code is reported, and the exit code is then 1. */
+  exit(code?: number | Error, reason?: string): Promise<never>;
 }
 
 export function bowout(options?: Options): Bowout;
