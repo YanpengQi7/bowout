@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Runs the Next.js code in docs/recipes.md. bowout is installed from a package file, as users get it.",
+  "dependencies": { "next": "16.5.3", "react": "19.3.1", "react-dom": "19.3.1" }
+}

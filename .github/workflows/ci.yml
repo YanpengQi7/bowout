@@ -41,3 +41,26 @@ jobs:
           node-version: 24
       - run: npm install --prefix test/recipes
       - run: npm run test:recipes
+  nextjs:
+    name: Next.js
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm pack --pack-destination test/nextjs
+      - run: npm install ./bowout-*.tgz && node --test
+        working-directory: test/nextjs
+  compare:
+    name: comparison with other packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --prefix compare
+      - run: node compare/compare.mjs --check

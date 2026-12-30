@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
+import tls from "node:tls";
 
 const entry = new URL("../src/index.mjs", import.meta.url).href;
 
@@ -39,6 +43,17 @@ const slowServer = ms => `
       const server = http.createServer((_, res) => setTimeout(() => res.end("finished"), ${ms})).listen(0, "127.0.0.1");
       await new Promise(r => server.once("listening", r));
       console.log("port=" + server.address().port);`;
+
+/** A certificate for this test run only. */
+function certificate() {
+  const folder = mkdtempSync(join(tmpdir(), "bowout-")), key = join(folder, "key.pem"), cert = join(folder, "cert.pem");
+  try {
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-subj", "/CN=localhost", "-days", "1"], { stdio: "ignore" });
+    return { key: readFileSync(key, "utf8"), cert: readFileSync(cert, "utf8") };
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}
 
 /** Opens a connection and sends nothing. */
 async function connect(out) {
@@ -81,12 +96,12 @@ describe("bowout", { concurrency: 4 }, () => {
     took(r, "server", 0.2, 2);
   });
 
-  it("sends a large answer to a slow client completely", async () => {
+  for (const [when, delay] of [["after the signal", 400], ["before the signal", 0]]) it(`sends a large answer that was started ${when} to a slow client completely`, async () => {
     const size = 64 * 1024 * 1024;
     let received;
     const r = await run(`
       import http from "node:http";
-      const server = http.createServer((_, res) => setTimeout(() => res.end(Buffer.alloc(${size})), 400)).listen(0, "127.0.0.1");
+      const server = http.createServer((_, res) => setTimeout(() => res.end(Buffer.alloc(${size})), ${delay})).listen(0, "127.0.0.1");
       await new Promise(r => server.once("listening", r));
       console.log("port=" + server.address().port);
       bowout().step("server", () => server.close());`, {
@@ -137,6 +152,25 @@ describe("bowout", { concurrency: 4 }, () => {
     took(r, "server", 0, 3); // Node.js 26 drops it at once.
   });
 
+  it("does not wait for an HTTPS connection that was opened in advance and never used", async () => {
+    let client;
+    const r = await run(`
+      import https from "node:https";
+      const server = https.createServer(${JSON.stringify(certificate())}, () => {}).listen(0, "127.0.0.1");
+      await new Promise(r => server.once("listening", r));
+      console.log("port=" + server.address().port);
+      bowout().step("server", () => server.close());`, {
+      onReady: async out => {
+        client = tls.connect({ port: port(out), host: "127.0.0.1", rejectUnauthorized: false }).on("error", () => {});
+        await new Promise(r => client.once("secureConnect", r));
+        await new Promise(r => setTimeout(r, 200));
+      },
+    });
+    client.destroy();
+    assert.equal(r.exitCode, 0, r.err);
+    took(r, "server", 0, 3);
+  });
+
   it("answers a request that arrives late on a connection opened in advance", { skip: major >= 26 && "Node.js 26 drops such a connection itself" }, async () => {
     let answer;
     const r = await run(`
@@ -150,6 +184,23 @@ describe("bowout", { concurrency: 4 }, () => {
       },
     });
     assert.match(await answer, /connection: close[^]*finished/i);
+    assert.equal(r.exitCode, 0, r.err);
+  });
+
+  it("answers a request that was on its way on an idle connection", async () => {
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    const get = port => new Promise((resolve, reject) => http.get({ port, host: "127.0.0.1", agent }, res => res.on("data", () => {}).on("end", () => resolve(res.headers.connection))).on("error", reject));
+    let second;
+    const r = await run(`
+      ${slowServer(20)}
+      bowout().step("server", () => server.close());`, {
+      onReady: async out => {
+        assert.equal(await get(port(out)), "keep-alive");
+        await new Promise(r => setTimeout(r, 100));
+        setTimeout(() => { second = get(port(out)); second.catch(() => {}); }, 30); // Just after the signal.
+      },
+    });
+    assert.equal(await second, "close");
     assert.equal(r.exitCode, 0, r.err);
   });
 

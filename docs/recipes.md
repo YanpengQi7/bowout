@@ -148,4 +148,23 @@ The error is printed and the exit code is 1. After an uncaught error the state o
 
 ## Next.js
 
-There is no full recipe. The `server.js` of a standalone build creates its HTTP server internally and does not hand it out, so bowout cannot close it for you. With a [custom server](https://nextjs.org/docs/app/guides/custom-server) you have the server, and the Kubernetes recipe above applies. This comes from reading the Next.js source. It is not tested.
+For a standalone build (`output: "standalone"`). Its `server.js` does not hand out the HTTP server, so take it from the first request. Put this in `instrumentation.js`:
+
+```js
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  const { subscribe } = await import("node:diagnostics_channel");
+  const { bowout } = await import("bowout");
+
+  const servers = new Set();
+  subscribe("http.server.request.start", ({ server }) => servers.add(server));
+
+  bowout()
+    .step("finish requests", () => Promise.all([...servers].map(server => new Promise(resolve => server.close(resolve)))))
+    .step("close database", () => console.log("your code here"));
+}
+```
+
+Start it with `NEXT_MANUAL_SIG_HANDLE=true node server.js`. Without that variable Next.js handles the signal too, and ends the process when it is done.
+
+This does not wait for [`after()`](https://nextjs.org/docs/app/api-reference/functions/after) callbacks, which Next.js does when it handles the signal itself. If you use `after()` and have nothing else to close, leave the shutdown to Next.js.

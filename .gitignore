@@ -1,3 +1,6 @@
 node_modules/
 .DS_Store
 test/recipes/tmp/
+test/nextjs/.next/
+test/nextjs/instrumentation.js
+*.tgz

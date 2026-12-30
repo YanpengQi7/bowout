@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "The packages that compare.mjs runs. bowout itself has no dependencies.",
+  "dependencies": {
+    "@godaddy/terminus": "4.12.1",
+    "close-with-grace": "2.5.0",
+    "pg": "8.23.1",
+    "stoppable": "1.1.0"
+  }
+}

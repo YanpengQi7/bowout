@@ -133,10 +133,28 @@ function closed(server) {
 /**
  * server.close() drops the connections that are idle at that moment. The others stay open after their answer, for as long as the
  * keep-alive timeout or the client wants. This closes them after their answer, for every HTTP server that no longer listens.
- * It does not call closeIdleConnections() again: in many Node.js versions that cuts off an answer that is still being sent.
  */
 function releaseConnections() {
+  const servers = new Set(), silent = new Map();
+  const add = server => {
+    if (!server?.closeIdleConnections || servers.has(server)) return;
+    servers.add(server);
+    closeIdleGently(server);
+  };
+  const look = () => {
+    for (const handle of handles()) add(handle.server);
+    for (const server of servers) {
+      if (server.listening) continue;
+      // Browsers and proxies also open connections in advance. Before version 26.4, Node.js does not count those as idle.
+      for (const socket of clientsOf(server)) {
+        if (socket.bytesRead > 0) continue;
+        if (!silent.has(socket)) silent.set(socket, performance.now());
+        else if (performance.now() - silent.get(socket) > FIRST_REQUEST_MS) socket.destroy();
+      }
+    }
+  };
   subscribe("http.server.request.start", ({ server, response }) => {
+    add(server);
     if (!server.listening && !response.headersSent) response.setHeader("Connection", "close");
   });
   subscribe("http.server.response.finish", ({ server, socket }) => {
@@ -144,22 +162,43 @@ function releaseConnections() {
     // The client may have sent its next request already. That one gets an answer too, and the header above.
     setTimeout(() => { if (!socket._httpMessage) socket.destroySoon(); }, REUSE_MS);
   });
-  // Browsers and proxies also open connections in advance. Before version 26.4, Node.js does not count those as idle.
-  const silent = new Map();
-  setInterval(() => {
-    for (const s of openSockets()) {
-      if (!s.server?.closeIdleConnections || s.server.listening || s.bytesRead > 0) continue;
-      if (!silent.has(s)) silent.set(s, performance.now());
-      else if (performance.now() - silent.get(s) > FIRST_REQUEST_MS) s.destroy();
-    }
-  }, REUSE_MS);
+  look();
+  setInterval(look, REUSE_MS);
 }
 
-const openSockets = () => (process._getActiveHandles?.() ?? []).filter(h => h.remoteAddress && h.remotePort && !h.destroyed);
+/**
+ * server.close() calls closeIdleConnections(), which cuts off two kinds of requests: one that is on its way at that moment, and in
+ * most Node.js versions also one whose answer is still being sent (https://github.com/nodejs/node/pull/67915). This one waits a
+ * moment, and leaves both alone.
+ */
+function closeIdleGently(server) {
+  const list = connectionList(server);
+  if (!list?.idle) return;
+  server.closeIdleConnections = () => {
+    const before = new Set(list.idle());
+    setTimeout(() => {
+      for (const connection of list.idle()) {
+        const { socket } = connection;
+        if (before.has(connection) && socket && (!socket._httpMessage || socket._httpMessage.writableFinished)) socket.destroy();
+      }
+    }, REUSE_MS);
+  };
+}
+
+const connectionList = server => server[Object.getOwnPropertySymbols(server).find(s => s.description === "http.server.connections")];
+
+/** The open connections of an HTTP server. For HTTPS, Node.js only lists them after the handshake, so look at the plain ones too. */
+function clientsOf(server) {
+  const listed = connectionList(server)?.all?.().map(c => c.socket).filter(Boolean) ?? [];
+  return new Set([...listed, ...handles().filter(h => h.server === server)]);
+}
+
+/** Internal to Node.js, so everything that uses it must also work when this is empty. */
+const handles = () => (process._getActiveHandles?.() ?? []).filter(h => !h.destroyed);
 
 /** What still holds the process open: addresses it is connected to, and how many clients are connected to it. */
 function openConnections() {
-  const sockets = openSockets();
+  const sockets = handles().filter(h => h.remoteAddress && h.remotePort);
   const outgoing = sockets.filter(s => !s.server).map(s => `${s.remoteFamily === "IPv6" ? `[${s.remoteAddress}]` : s.remoteAddress}:${s.remotePort}`);
   return { connections: [...new Set(outgoing)], clients: sockets.length - outgoing.length };
 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## Next version
+
+Fixed:
+
+- An answer that was still being sent when the signal came could be cut off. `server.close()` does this in most Node.js versions ([nodejs/node#67915](https://github.com/nodejs/node/pull/67915)). bowout now prevents it.
+- A request that was on its way on an idle keep-alive connection when the signal came could be cut off. Idle connections now get 0.1 seconds before they are closed.
+- An HTTPS connection that was opened in advance and never used kept the server open before Node.js 26.4.
+
+Added:
+
+- [A comparison](docs/comparison.md) with close-with-grace, stoppable and terminus that CI runs, and a note on moving from stoppable.
+- A recipe for Next.js standalone builds.
+
 ## 0.2.0 (December 30, 2026)
 
 Fixed:

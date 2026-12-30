@@ -49,7 +49,7 @@ No dependencies. Types included. Node.js 22.12 or newer, with `import` or `requi
 
 Version 0.1.0 can cut off large answers during the shutdown. Use 0.2.0 or later ([changelog](https://github.com/YanpengQi7/bowout/blob/main/CHANGELOG.md)).
 
-[Recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md) for Express, Fastify, NestJS, WebSockets, BullMQ workers and Kubernetes. CI runs their code.
+[Recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md) for Express, Fastify, NestJS, Next.js, WebSockets, BullMQ workers and Kubernetes. CI runs their code.
 
 ## Why
 
@@ -98,7 +98,7 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 - An uncaught error before the shutdown still ends the process at once, unless you set `uncaught: true`. A crash of Node.js itself, such as running out of memory, always does.
 - WebSocket connections stay open until you close them. The [recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md#websockets) show how.
 - A step that is given up on may leave work unfinished. The report tells you which one, not what was lost.
-- `server.close()` itself can cut off an answer that Node.js is still sending at that moment. This is [fixed in Node.js](https://github.com/nodejs/node/pull/67915), but only in new versions.
+- `server.close()` itself can cut off an answer that Node.js is still sending at that moment. It was [fixed in the Node.js source](https://github.com/nodejs/node/pull/67915) in December 2026. bowout 0.2.0 does not prevent it, the next version does.
 - The report lists every open connection, not only the one that is stuck.
 - The addresses come from an internal Node.js function. If Node.js removes it, that line disappears and the rest keeps working.
 
@@ -114,6 +114,8 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 | Uncaught error during the shutdown | Reports it, runs the remaining steps | Exits | Not covered |
 
 If one function and one limit are enough for you, close-with-grace is a good choice.
+
+[The comparison](https://github.com/YanpengQi7/bowout/blob/main/docs/comparison.md) runs these and terminus on nine cases, including two where bowout does worse. It also has a note on moving from stoppable.
 
 ## Related
 
