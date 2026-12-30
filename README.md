@@ -28,13 +28,13 @@ This is what it prints when a real Postgres is frozen:
 ```
 bowout: SIGTERM, closing 5 steps in at most 4s
   ✓ stop taking requests  0s
-  ✗ save usage            stuck, gave up after 1s
+  ✗ save usage            stuck, gave up after 2.8s
     still connected to 127.0.0.1:32768, 127.0.0.1:32769
-  ✗ close Postgres        stuck, gave up after 1s
+  ✗ close Postgres        stuck, gave up after 0.4s
     still connected to 127.0.0.1:32768, 127.0.0.1:32769
   ✓ close Redis           0s
   ✓ send logs             0s
-bowout: exiting after 2s, 2 steps did not finish
+bowout: exiting after 3.2s, 2 steps did not finish
 ```
 
 With plain `await`s instead, the same service was still waiting after 15 seconds and never sent its logs. Both runs are [tests](https://github.com/YanpengQi7/bowout/blob/main/test/services/services.test.mjs) that run on every push.
