@@ -5,6 +5,8 @@
 Fixed:
 
 - **The process could stay forever after the shutdown, until the platform killed it.** This happened when an `"exit"` listener threw, when `log` returned a promise that rejected, when `.exit()` got something that is not a number, as in `main().catch(app.exit)`, or when a step threw a value that cannot be turned into text.
+- The rest of the report was lost when the pipe behind stderr was full, for example after the service logged a lot at once. bowout now waits up to one second for the reader.
+- A failed step could be reported without a reason (`failed after 0s: `) when a connection to `localhost` was refused, and as only `fetch failed`. The report now adds the reasons behind the error.
 
 Added:
 
