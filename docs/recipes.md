@@ -1,6 +1,6 @@
 # Recipes
 
-Every code block on this page except the last two is run in CI: a client sends a request that takes one second, the process gets SIGTERM, and the test checks that the answer still arrives and that every step finishes. The BullMQ block is also run against a frozen Redis.
+CI runs every JavaScript block on this page as it is written. A client sends a request that takes one second, the process gets SIGTERM, and [the test](../test/recipes/recipes.test.mjs) checks that the answer still arrives and that every step finishes. The BullMQ block has to finish its running job, and is also run against a frozen Redis.
 
 - [Express](#express)
 - [Fastify](#fastify)
