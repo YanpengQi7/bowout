@@ -6,6 +6,7 @@ CI runs every JavaScript block on this page as it is written. A client sends a r
 - [Fastify](#fastify)
 - [NestJS](#nestjs)
 - [WebSockets](#websockets)
+- [HTTP/2](#http2)
 - [BullMQ worker](#bullmq-worker)
 - [Kubernetes](#kubernetes)
 - [Uncaught errors](#uncaught-errors)
@@ -82,6 +83,33 @@ bowout()
 ```
 
 If you forget it, the report says `1 client still connected`.
+
+The same goes for event streams (SSE), whose answers never end by themselves. Keep the open responses in a `Set`, and call `res.end()` on each in the step before.
+
+## HTTP/2
+
+An HTTP/2 client keeps its connection open. On Node.js 22 `server.close()` waits for the client to leave, so the server is reported as stuck. End the connections yourself:
+
+```js
+import http2 from "node:http2";
+import { bowout } from "bowout";
+
+const server = http2.createServer((req, res) => setTimeout(() => res.end("done"), 1000)).listen(process.env.PORT);
+const sessions = new Set();
+server.on("session", session => {
+  sessions.add(session);
+  session.once("close", () => sessions.delete(session));
+});
+
+bowout()
+  .step("finish requests", () => {
+    server.close();
+    for (const session of sessions) session.close();
+    return server;
+  });
+```
+
+`session.close()` answers the open requests first. Node.js 24 does this by itself, so there `() => server.close()` is enough.
 
 ## BullMQ worker
 

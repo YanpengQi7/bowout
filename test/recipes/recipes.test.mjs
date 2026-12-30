@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import http2 from "node:http2";
 import net from "node:net";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -103,6 +104,22 @@ describe("recipes", () => {
       if (name !== "Kubernetes") assert.ok(Number(/exiting after ([\d.]+)s/.exec(app.err)[1]) < 3, app.err);
     });
   }
+
+  it("HTTP/2: answers the open request, then exits with 0 although the client stays connected", async () => {
+    const app = await start("HTTP/2");
+    await listening(app);
+    const client = http2.connect(`http://127.0.0.1:${app.port}`).on("error", () => {});
+    const answer = new Promise((resolve, reject) => {
+      let text = "";
+      client.request({ ":path": "/" }).setEncoding("utf8").on("data", d => { text += d; }).on("end", () => resolve(text)).on("error", reject);
+    });
+    await wait(300);
+    app.child.kill("SIGTERM");
+    assert.equal(await answer, "done");
+    assert.equal((await finish(app)).code, 0, app.err);
+    assert.ok(Number(/exiting after ([\d.]+)s/.exec(app.err)[1]) < 3, app.err);
+    client.destroy();
+  });
 
   it("Uncaught errors: answers the open request, then exits with 1", async () => {
     const app = await start("Uncaught errors", { extra: 'process.once("SIGUSR2", () => { throw new Error("bug"); });' });

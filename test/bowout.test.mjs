@@ -122,6 +122,27 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.equal(r.exitCode, 0, r.err);
   });
 
+  it("waits for several servers that one step closes", async () => {
+    let answers;
+    const r = await run(`
+      import http from "node:http";
+      const start = async () => {
+        const server = http.createServer((_, res) => setTimeout(() => res.end("finished"), 600)).listen(0, "127.0.0.1");
+        await new Promise(r => server.once("listening", r));
+        return server;
+      };
+      const api = await start(), admin = await start();
+      console.log("ports=" + api.address().port + "," + admin.address().port);
+      bowout().step("servers", () => Promise.all([api.close(), admin.close()]));`, {
+      onReady: async out => {
+        answers = Promise.allSettled(/ports=(.*)/.exec(out)[1].split(",").map(p => fetch(`http://127.0.0.1:${p}/`).then(res => res.text())));
+        await new Promise(r => setTimeout(r, 200));
+      },
+    });
+    assert.deepEqual((await answers).map(a => a.value ?? a.reason.message), ["finished", "finished"]);
+    assert.equal(r.exitCode, 0, r.err);
+  });
+
   it("drops idle connections of a server that a step closes in its own way", async () => {
     let answer;
     const r = await run(`

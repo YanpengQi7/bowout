@@ -133,8 +133,9 @@ async function run(step, limitMs) {
   return entry;
 }
 
-/** server.close() returns the server, not a promise, so wait for the server itself. */
+/** server.close() returns the server, not a promise, so wait for the server itself. Promise.all() of several gives a list. */
 function closed(server) {
+  if (Array.isArray(server)) return Promise.all(server.map(closed));
   if (!(server instanceof Server)) return;
   return new Promise(resolve => {
     const check = () => {
