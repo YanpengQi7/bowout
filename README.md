@@ -47,7 +47,7 @@ git clone https://github.com/YanpengQi7/bowout && node bowout/examples/frozen-da
 
 No dependencies. Types included. Node.js 22.12 or newer, with `import` or `require()`.
 
-This page describes version 0.2.0, which is not on npm yet. Until then `npm install bowout` gives you 0.1.0, which can cut off large answers during the shutdown ([changelog](https://github.com/YanpengQi7/bowout/blob/main/CHANGELOG.md)). `npm install github:YanpengQi7/bowout` installs this version.
+Version 0.1.0 can cut off large answers during the shutdown. Use 0.2.0 or later ([changelog](https://github.com/YanpengQi7/bowout/blob/main/CHANGELOG.md)).
 
 [Recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md) for Express, Fastify, NestJS, WebSockets, BullMQ workers and Kubernetes. CI runs their code.
 

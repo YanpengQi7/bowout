@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (not on npm yet)
+## 0.2.0 (December 30, 2026)
 
 Fixed:
 
