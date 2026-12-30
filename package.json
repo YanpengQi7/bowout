@@ -1,8 +1,8 @@
 {
   "name": "bowout",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shut down a Node.js service step by step, on time, and see which step got stuck.",
-  "keywords": ["graceful-shutdown", "shutdown", "sigterm", "exit", "kubernetes", "docker", "timeout", "reliability", "nodejs"],
+  "keywords": ["graceful-shutdown", "graceful", "shutdown", "sigterm", "sigint", "signal", "exit", "close", "http", "express", "fastify", "nestjs", "kubernetes", "docker", "timeout", "hang", "reliability", "nodejs"],
   "license": "MIT",
   "author": "Yanpeng Qi",
   "repository": { "type": "git", "url": "git+https://github.com/YanpengQi7/bowout.git" },
@@ -17,6 +17,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "test:services": "node --test test/services/*.test.mjs",
+    "test:recipes": "node --test test/recipes/*.test.mjs",
     "prepublishOnly": "npm test"
   }
 }

@@ -16,6 +16,8 @@ export type Entry =
       /** Set when the status is "stuck": how many clients are still connected to this process. */
       clients?: number;
     }
+  /** An error that nothing caught. The shutdown goes on. */
+  | { type: "error"; error: unknown }
   | { type: "end"; ms: number; unfinished: number; exitCode: number }
   | { type: "forced"; signal: NodeJS.Signals };
 
@@ -24,6 +26,11 @@ export interface Options {
   limit?: Limit;
   /** Signals that start the shutdown. Default: SIGTERM and SIGINT. A second signal exits at once. */
   signals?: NodeJS.Signals[];
+  /**
+   * Also start the shutdown when an error is not caught, instead of ending the process at once. Default: false.
+   * An uncaught error during the shutdown is always reported, and the remaining steps still run.
+   */
+  uncaught?: boolean;
   /** Receives every report line and the same facts as data. Default: writes the line to stderr. `false` turns it off. */
   log?: ((line: string, entry: Entry) => void) | false;
 }

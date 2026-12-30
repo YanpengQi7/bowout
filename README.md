@@ -47,6 +47,8 @@ git clone https://github.com/YanpengQi7/bowout && node bowout/examples/frozen-da
 
 No dependencies. Types included. Node.js 22.12 or newer, with `import` or `require()`.
 
+[Recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md) for Express, Fastify, NestJS, WebSockets, BullMQ workers and Kubernetes. CI runs their code.
+
 ## Why
 
 A database that is down refuses connections, and most code handles that. A database that is frozen keeps the connection open and never answers, so the last write before exit, or `redis.quit()`, has nothing to end its wait. The process stays until the platform kills it, and nothing in the log says why.
@@ -67,7 +69,8 @@ I reported these. The projects do not use bowout.
 - **Steps run in order.** A step is finished when its promise settles. A step that returns an `http`, `https` or `net` server is finished when the server has closed.
 - **Time is shared.** Each step gets an equal share of the time that is left. What a quick step does not use goes to the steps after it.
 - **A failed or stuck step is reported, and the next one still runs.** The exit code is 0 when every step finished, and 1 when one did not.
-- **Idle keep-alive connections are dropped** while an HTTP server closes. Otherwise a client that just got its answer can keep the server open for several more seconds.
+- **Open requests are answered, unused connections are dropped** while an HTTP server closes. This includes connections that a browser or proxy opened in advance, and clients that send one request after another. With `server.close()` alone, each of these can keep the server open after its last answer.
+- **An uncaught error during the shutdown is reported, and the remaining steps still run.** The exit code is then 1.
 - **A second signal exits at once,** so pressing Ctrl-C twice works.
 
 ## Options
@@ -76,6 +79,7 @@ I reported these. The projects do not use bowout.
 bowout({
   limit: "8s",                       // for all steps together
   signals: ["SIGTERM", "SIGINT"],
+  uncaught: false,                   // true: also shut down after an uncaught error
   log: (line, entry) => logger.info(entry), // or false
 });
 ```
@@ -89,7 +93,8 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 ## Limits
 
 - Code that blocks the event loop, such as an endless `while` loop, also blocks bowout. Only the platform can stop that.
-- It does not handle crashes. An uncaught error still ends the process immediately.
+- An uncaught error before the shutdown still ends the process at once, unless you set `uncaught: true`. A crash of Node.js itself, such as running out of memory, always does.
+- WebSocket connections stay open until you close them. The [recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md#websockets) show how.
 - A step that is given up on may leave work unfinished. The report tells you which one, not what was lost.
 - The report lists every open connection, not only the one that is stuck.
 - The addresses come from an internal Node.js function. If Node.js removes it, that line disappears and the rest keeps working.
@@ -102,7 +107,8 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 | Total time limit | Yes, 8s by default | Yes, 10s by default | For the server only, none by default |
 | After a stuck step | Runs the next one | Exits | Not covered |
 | Says what got stuck | Step and open connections | No, only that time ran out | No |
-| Closes after an uncaught error | No | Yes | No |
+| Closes after an uncaught error | With `uncaught: true` | Yes | No |
+| Uncaught error during the shutdown | Reports it, runs the remaining steps | Exits | Not covered |
 
 If one function and one limit are enough for you, close-with-grace is a good choice.
 

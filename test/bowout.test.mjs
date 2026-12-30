@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import http from "node:http";
 import net from "node:net";
 import { describe, it } from "node:test";
 
@@ -29,6 +30,20 @@ async function frozenDatabase() {
   const server = net.createServer(socket => socket.on("error", () => {})).listen(0, "127.0.0.1");
   await new Promise(r => server.once("listening", r));
   return { port: server.address().port, stop: () => server.close() };
+}
+
+const port = out => Number(/port=(\d+)/.exec(out)[1]);
+const slowServer = ms => `
+      import http from "node:http";
+      const server = http.createServer((_, res) => setTimeout(() => res.end("finished"), ${ms})).listen(0, "127.0.0.1");
+      await new Promise(r => server.once("listening", r));
+      console.log("port=" + server.address().port);`;
+
+/** Opens a connection and sends nothing. */
+async function connect(out) {
+  const client = net.connect(port(out), "127.0.0.1").on("error", () => {});
+  await new Promise(r => client.once("connect", r));
+  return client;
 }
 
 /** Checks how long the report says a step took. The upper bounds leave room for slow machines. */
@@ -63,6 +78,73 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.equal(r.exitCode, 0);
     // Without dropping the idle keep-alive connection this takes several seconds.
     took(r, "server", 0.2, 2);
+  });
+
+  it("drops idle connections of a server that a step closes in its own way", async () => {
+    let answer;
+    const r = await run(`
+      ${slowServer(500)}
+      bowout().step("server", () => new Promise(r => server.close(r)));`, {
+      onReady: async out => {
+        answer = fetch(`http://127.0.0.1:${port(out)}/`).then(res => res.text());
+        await new Promise(r => setTimeout(r, 200));
+      },
+    });
+    assert.equal(await answer, "finished");
+    assert.equal(r.exitCode, 0);
+    took(r, "server", 0.2, 2);
+  });
+
+  it("does not wait for a connection that was opened in advance and never used", async () => {
+    let client;
+    const r = await run(`
+      ${slowServer(0)}
+      bowout().step("server", () => server.close());`, {
+      onReady: async out => {
+        client = await connect(out);
+        await new Promise(r => setTimeout(r, 200));
+      },
+    });
+    client.destroy();
+    assert.equal(r.exitCode, 0, r.err);
+    took(r, "server", 0.4, 3);
+  });
+
+  it("answers a request that arrives late on a connection opened in advance", async () => {
+    let answer;
+    const r = await run(`
+      ${slowServer(700)}
+      bowout().step("server", () => server.close());`, {
+      onReady: async out => {
+        const client = await connect(out);
+        answer = new Promise(r => { let text = ""; client.on("data", d => { text += d; }).on("close", () => r(text)); });
+        await new Promise(r => setTimeout(r, 200));
+        setTimeout(() => client.write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"), 100); // Just after the signal.
+      },
+    });
+    assert.match(await answer, /connection: close[^]*finished/i);
+    assert.equal(r.exitCode, 0, r.err);
+  });
+
+  it("asks a client that never pauses to stop using its connection, without cutting off a request", async () => {
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    const failures = [];
+    let answered = 0;
+    const r = await run(`
+      ${slowServer(80)}
+      bowout().step("server", () => server.close());`, {
+      onReady: async out => {
+        (function next() {
+          http.get({ port: port(out), host: "127.0.0.1", agent }, res => { answered++; res.resume().on("end", next); }).on("error", e => failures.push(e.code));
+        })();
+        await new Promise(r => setTimeout(r, 300));
+      },
+    });
+    agent.destroy();
+    assert.ok(answered > 1);
+    assert.equal(r.exitCode, 0, r.err);
+    assert.deepEqual(failures, ["ECONNREFUSED"]); // A new connection is refused. No open request was dropped.
+    took(r, "server", 0, 1.5);
   });
 
   it("counts the clients that keep a server open", async () => {
@@ -136,6 +218,34 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.match(r.out, /told to stop/);
     assert.match(r.err, /✓ last/);
     assert.equal(r.exitCode, 1);
+  });
+
+  it("reports an uncaught error during the shutdown and still runs the remaining steps", async () => {
+    const r = await run(`
+      bowout()
+        .step("breaks", async () => { Promise.reject(new Error("connection lost")); await new Promise(r => setTimeout(r, 50)); })
+        .step("logs", () => console.log("logs sent"));`);
+    assert.equal(r.exitCode, 1);
+    assert.match(r.err, /bowout: uncaught error: Error: connection lost\n    at /);
+    assert.match(r.err, /✓ breaks/);
+    assert.match(r.out, /logs sent/);
+  });
+
+  it("leaves an uncaught error to Node.js before the shutdown", async () => {
+    const r = await run(`bowout().step("only", () => console.log("closing")); setTimeout(() => { throw new Error("bug"); }, 50);`, { signals: [] });
+    assert.equal(r.exitCode, 1);
+    assert.match(r.err, /Error: bug/);
+    assert.doesNotMatch(r.out, /closing/);
+  });
+
+  it("starts the shutdown after an uncaught error when asked to, and prints the error even without a log", async () => {
+    for (const log of ["undefined", "false"]) {
+      const r = await run(`bowout({ uncaught: true, log: ${log} }).step("only", () => console.log("closing")); setTimeout(() => { throw new Error("bug"); }, 50);`, { signals: [] });
+      assert.equal(r.exitCode, 1);
+      assert.match(r.err, /bowout: uncaught error: Error: bug/);
+      assert.match(r.out, /closing/);
+      assert.equal(/closing 1 step/.test(r.err), log === "undefined");
+    }
   });
 
   it("exits at once on a second signal", async () => {

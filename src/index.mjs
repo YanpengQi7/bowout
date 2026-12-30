@@ -1,8 +1,12 @@
 import { writeSync } from "node:fs";
 import { Server } from "node:net";
 import { constants } from "node:os";
+import { inspect } from "node:util";
 
 const UNITS = { ms: 1, s: 1000, m: 60_000 };
+/** How long an HTTP connection that has not sent anything yet may still send its first request. */
+const SILENT_MS = 500;
+const CHECK_MS = 50;
 let active = false;
 
 /** Turns 1500, "1500ms", "1.5s" or "1m" into milliseconds. */
@@ -13,26 +17,36 @@ function parseLimit(value) {
   return ms;
 }
 
-export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], log = printLine } = {}) {
+export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught = false, log = printLine } = {}) {
   const totalMs = parseLimit(limit);
   if (active) throw new Error("bowout: already set up in this process. Add your steps to the first one.");
   active = true;
 
   const steps = [];
-  let closing;
+  let closing, errors = 0;
 
   const say = (line, entry) => {
     // A broken logger must not keep the process alive.
     try { if (log) log(line, entry); } catch {}
   };
 
+  // An uncaught error must not cut the shutdown short: a dying connection often throws one, and later steps still have work to do.
+  const onError = error => {
+    errors++;
+    // Printed even when `log` is false: the reason for a crash must not get lost.
+    try { (log || printLine)(`bowout: uncaught error: ${inspect(error)}`, { type: "error", error }); } catch {}
+    closing ??= close("uncaught error", 1);
+  };
+
   async function close(reason, code) {
+    if (!uncaught) process.on("uncaughtException", onError);
     const started = performance.now();
     const left = () => Math.max(0, totalMs - (performance.now() - started));
     const width = Math.max(0, ...steps.map(s => s.name.length));
     say(`bowout: ${reason}, closing ${count(steps.length, "step")} in at most ${seconds(totalMs)}`, { type: "start", reason, limitMs: totalMs });
     await null; // So that `closing` is set before the first step runs.
 
+    setInterval(drainAll, CHECK_MS);
     let unfinished = 0;
     for (const [i, step] of steps.entries()) {
       // A stuck step only gets its share of the time left, so every later step still has a turn.
@@ -43,7 +57,7 @@ export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], log = pr
     }
 
     const ms = Math.round(performance.now() - started);
-    const exitCode = code || (unfinished ? 1 : 0);
+    const exitCode = code || (unfinished || errors ? 1 : 0);
     say(`bowout: exiting after ${seconds(ms)}${unfinished ? `, ${count(unfinished, "step")} did not finish` : ""}`, { type: "end", ms, unfinished, exitCode });
     process.exit(exitCode);
   }
@@ -60,6 +74,7 @@ export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], log = pr
     },
   };
 
+  if (uncaught) process.on("uncaughtException", onError);
   for (const signal of signals) {
     process.on(signal, () => {
       if (closing) {
@@ -104,23 +119,46 @@ function closed(server) {
   return new Promise(resolve => {
     const check = () => {
       if (server.listening) return;
-      // close() drops connections that are idle at that moment. One that finishes its request
-      // later would stay open for several seconds, so keep dropping idle ones.
-      server.closeIdleConnections?.();
+      drain(server);
       server.getConnections((_, open) => {
         if (open) return;
         clearInterval(timer);
         resolve();
       });
     };
-    const timer = setInterval(check, 50);
+    const timer = setInterval(check, CHECK_MS);
     check();
   });
 }
 
+const draining = new Map();
+
+/** Ends the connections of a closing HTTP server that no request is using. Node.js does this only once, when close() is called. */
+function drain(server) {
+  if (server.listening || !server.closeIdleConnections) return;
+  if (!draining.has(server)) {
+    draining.set(server, performance.now());
+    // A client that sends one request after another never leaves an idle moment, so ask it to stop using this connection.
+    server.prependListener("request", (req, res) => {
+      if (req.httpVersionMajor === 1 && !res.headersSent) res.setHeader("Connection", "close");
+    });
+  }
+  server.closeIdleConnections();
+  // Browsers and proxies also open connections in advance. Node.js does not count one as idle before its first request.
+  if (performance.now() - draining.get(server) < SILENT_MS) return;
+  for (const s of openSockets()) if (s.server === server && s.bytesRead === 0) s.destroy();
+}
+
+/** Finds closing servers that no step returned, such as the one inside a framework's own close(). */
+function drainAll() {
+  for (const server of new Set(openSockets().map(s => s.server))) if (server) drain(server);
+}
+
+const openSockets = () => (process._getActiveHandles?.() ?? []).filter(h => h.remoteAddress && h.remotePort && !h.destroyed);
+
 /** What still holds the process open: addresses it is connected to, and how many clients are connected to it. */
 function openConnections() {
-  const sockets = (process._getActiveHandles?.() ?? []).filter(h => h.remoteAddress && h.remotePort && !h.destroyed);
+  const sockets = openSockets();
   const outgoing = sockets.filter(s => !s.server).map(s => `${s.remoteFamily === "IPv6" ? `[${s.remoteAddress}]` : s.remoteAddress}:${s.remotePort}`);
   return { connections: [...new Set(outgoing)], clients: sockets.length - outgoing.length };
 }

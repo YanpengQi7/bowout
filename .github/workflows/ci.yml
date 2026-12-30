@@ -30,3 +30,14 @@ jobs:
           node-version: 24
       - run: npm install --prefix test/services
       - run: npm run test:services
+  recipes:
+    name: Express, Fastify, NestJS, BullMQ
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --prefix test/recipes
+      - run: npm run test:recipes
