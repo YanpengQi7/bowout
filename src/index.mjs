@@ -226,11 +226,24 @@ function openConnections() {
 function describe({ step, status, ms, error, connections, clients }, width) {
   const name = step.padEnd(width);
   if (status === "done") return `  ✓ ${name}  ${seconds(ms)}`;
-  if (status === "failed") return `  ✗ ${name}  failed after ${seconds(ms)}: ${typeof error?.message === "string" ? error.message : typeof error === "string" ? error : text(error)}`;
+  if (status === "failed") return `  ✗ ${name}  failed after ${seconds(ms)}: ${why(error)}`;
   const lines = [`  ✗ ${name}  stuck, gave up after ${seconds(ms)}`];
   if (connections.length) lines.push(`    still connected to ${connections.join(", ")}`);
   if (clients) lines.push(`    ${count(clients, "client")} still connected`);
   return lines.join("\n");
+}
+
+/**
+ * The message, and the ones behind it: fetch() only says "fetch failed" and keeps the reason in `cause`. A connection that was
+ * tried at several addresses, such as those of localhost, fails with an empty message and a list of errors.
+ */
+function why(error, depth = 0) {
+  if (typeof error === "string") return error;
+  if (typeof error?.message !== "string") return text(error);
+  const reasons = depth > 2 ? [] : Array.isArray(error.errors) ? error.errors : error.cause ? [error.cause] : []; // An error can be its own cause.
+  const behind = reasons.map(e => why(e, depth + 1)).join("; ");
+  if (!error.message) return behind || String(error.code ?? error.name);
+  return behind && !error.message.includes(behind) ? `${error.message} (${behind})` : error.message;
 }
 
 /** Never throws, whatever the value is. */
@@ -241,7 +254,18 @@ function text(value) {
 const seconds = ms => `${(ms / 1000).toFixed(1).replace(/\.0$/, "")}s`;
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+/** How long the report may wait, in total, for a reader that does not keep up. */
+let patienceMs = 1000;
+
 function printLine(line) {
   // Written directly, because process.exit() can drop output that is still queued.
-  writeSync(2, `${line}\n`);
+  let rest = Buffer.from(`${line}\n`);
+  while (rest.length) {
+    try { rest = rest.subarray(writeSync(2, rest)); } catch (error) {
+      // The pipe is full, for example because the service logged a lot just before.
+      if (error.code !== "EAGAIN" || patienceMs <= 0) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+      patienceMs -= 10;
+    }
+  }
 }

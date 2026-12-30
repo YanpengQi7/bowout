@@ -318,6 +318,32 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.match(r.out, /last/);
   });
 
+  it("reports the reasons behind an error that does not say them itself", async () => {
+    const r = await run(`
+      import net from "node:net";
+      const lookup = (host, options, done) => done(null, [{ address: "127.0.0.1", family: 4 }, { address: "127.0.0.2", family: 4 }]);
+      bowout()
+        .step("two addresses", () => new Promise((_, reject) => net.connect({ host: "localhost", port: 1, lookup }).on("error", reject)))
+        .step("fetch", () => fetch("http://127.0.0.1:" + 2))
+        .step("no message", () => { throw Object.assign(new Error(), { code: "EPIPE" }); })
+        .step("own cause", () => { const e = new Error("loop"); e.cause = e; throw e; });`);
+    assert.match(r.err, /✗ two addresses  failed after [\d.]+s: connect ECONNREFUSED 127\.0\.0\.1:1; connect ECONNREFUSED 127\.0\.0\.2:1\n/);
+    assert.match(r.err, /✗ fetch          failed after [\d.]+s: fetch failed \(connect ECONNREFUSED 127\.0\.0\.1:2\)\n/);
+    assert.match(r.err, /✗ no message     failed after [\d.]+s: EPIPE\n/);
+    assert.match(r.err, /✗ own cause      failed after [\d.]+s: loop\n/);
+    assert.equal(r.exitCode, 1);
+  });
+
+  it("prints the whole report when the reader of a full pipe is slow", async () => {
+    const code = `import { bowout } from ${JSON.stringify(entry)};
+      bowout().step("logs a lot", () => { process.stderr.write("x".repeat(65_000) + "\\n"); }).step("last", () => {}).exit();`;
+    const shell = spawn("sh", ["-c", '"$0" --input-type=module -e "$1" 2>&1 | (sleep 0.5; cat)', process.execPath, code]);
+    let out = "";
+    shell.stdout.on("data", d => { out += d; });
+    await new Promise(r => shell.once("close", r));
+    assert.match(out.replace(/x+/, ""), /✓ logs a lot  [\d.]+s\n  ✓ last        [\d.]+s\nbowout: exiting after [\d.]+s\n$/);
+  });
+
   it("tells a stuck step to stop, and survives it failing afterwards", async () => {
     const r = await run(`
       bowout({ limit: "2s" })
