@@ -96,11 +96,11 @@ const worker = new Worker("mail", async () => {
 worker.on("error", error => console.error(error.message));
 
 bowout({ limit: "8s" })
-  .step("finish running jobs", () => worker.close(), { limit: "6s" })
+  .step("finish running jobs", () => worker.close())
   .step("send logs", () => console.log("logs sent"));
 ```
 
-BullMQ 6 needs `ioredis` installed next to it. `worker.close()` waits for the jobs that are running. Give that step most of the time, and keep some for the steps after it.
+BullMQ 6 needs `ioredis` installed next to it. `worker.close()` waits for the jobs that are running. With these two steps they get up to 7.2 of the 8 seconds. Raise `limit` if your jobs take longer.
 
 ## Kubernetes
 
@@ -115,7 +115,7 @@ const server = http.createServer((req, res) => setTimeout(() => res.end("done"),
 
 bowout({ limit: "25s" })
   .step("wait for traffic to move", () => wait(5000))
-  .step("finish requests", () => server.close(), { limit: "12s" });
+  .step("finish requests", () => server.close());
 ```
 
 - Keep `limit` below `terminationGracePeriodSeconds`, which is 30 by default. When that time is over, Kubernetes kills the process and nothing is printed.

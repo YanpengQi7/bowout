@@ -49,9 +49,11 @@ export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught
     releaseConnections();
     let unfinished = 0;
     for (const [i, step] of steps.entries()) {
-      // A stuck step only gets its share of the time left, so every later step still has a turn.
-      const share = left() / (steps.length - i);
-      const entry = await run(step, Math.min(step.limitMs ?? share, left()));
+      // A step may use the time that is left, except a tenth of the total for each step after it. So a slow request has time
+      // to finish, and a stuck step cannot take the turn of the later ones. With more than ten steps, each gets an equal share.
+      const later = steps.length - i - 1;
+      const reserve = Math.min(totalMs / 10, left() / (later + 1));
+      const entry = await run(step, Math.min(step.limitMs ?? left() - later * reserve, left()));
       if (entry.status !== "done") unfinished++;
       say(describe(entry, width), entry);
     }

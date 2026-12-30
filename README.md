@@ -69,7 +69,7 @@ I reported these. The projects do not use bowout.
 ## How it works
 
 - **Steps run in order.** A step is finished when its promise settles. A step that returns an `http`, `https` or `net` server is finished when the server has closed.
-- **Time is shared.** Each step gets an equal share of the time that is left. What a quick step does not use goes to the steps after it.
+- **A step may use all the time that is left, except a tenth of the total for each step after it.** So a slow request has time to finish, and a stuck step cannot take the turn of the others. With more than ten steps, each gets an equal share.
 - **A failed or stuck step is reported, and the next one still runs.** The exit code is 0 when every step finished, and 1 when one did not.
 - **Open requests are answered, then their connections are closed** while an HTTP server closes. With `server.close()` alone, a keep-alive connection can stay open long after its last answer, and so can one that a browser or proxy opened in advance.
 - **An uncaught error during the shutdown is reported, and the remaining steps still run.** The exit code is then 1.
@@ -88,7 +88,7 @@ bowout({
 
 The default limit is 8 seconds because `docker stop` kills the process after 10. Kubernetes waits 30 seconds by default, so you can use more there. Keep it below what your platform allows.
 
-`.step(name, close, { limit: "2s" })` sets a limit for one step. `close` receives `{ signal }`, an `AbortSignal` that fires when the step runs out of time.
+`.step(name, close, { limit: "2s" })` sets a limit for one step. A long one can use up the time that is kept for later steps. `close` receives `{ signal }`, an `AbortSignal` that fires when the step runs out of time.
 
 `.exit(code, reason)` starts the same shutdown from your own code.
 
@@ -98,9 +98,8 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 - An uncaught error before the shutdown still ends the process at once, unless you set `uncaught: true`. A crash of Node.js itself, such as running out of memory, always does.
 - WebSocket connections stay open until you close them. The [recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md#websockets) show how.
 - A step that is given up on may leave work unfinished. The report tells you which one, not what was lost.
-- `server.close()` itself can cut off an answer that Node.js is still sending at that moment. It was [fixed in the Node.js source](https://github.com/nodejs/node/pull/67915) in December 2026. bowout 0.2.0 does not prevent it, the next version does.
 - The report lists every open connection, not only the one that is stuck.
-- The addresses come from an internal Node.js function. If Node.js removes it, that line disappears and the rest keeps working.
+- The addresses, and the care for unused connections and unfinished answers, rely on internals of Node.js. If Node.js removes them, bowout still runs your steps on time, but without these.
 
 ## Compared with
 
@@ -115,7 +114,7 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 
 If one function and one limit are enough for you, close-with-grace is a good choice.
 
-[The comparison](https://github.com/YanpengQi7/bowout/blob/main/docs/comparison.md) runs these and terminus on nine cases, including two where bowout does worse. It also has a note on moving from stoppable.
+[The comparison](https://github.com/YanpengQi7/bowout/blob/main/docs/comparison.md) runs these and terminus on ten cases, including two where bowout does worse. It also has a note on moving from stoppable.
 
 ## Related
 

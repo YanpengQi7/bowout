@@ -1,28 +1,16 @@
 # Comparison
 
-Four packages and plain `server.close()` do the same shutdown: close the HTTP server, save something to the database, send the logs. Each gets 6 seconds. CI runs [the code](../compare/compare.mjs) on every push, with a real Postgres that is frozen by `docker pause`, and fails when this table is out of date.
+Four packages and plain `server.close()` do the same shutdown: close the HTTP server, save something to the database, send the logs. Each gets 6 seconds. CI runs [the code](../compare/compare.mjs) on every push, with a real Postgres that is frozen by `docker pause`, and fails when this table is out of date (a difference of one second is allowed).
 
 <!-- table: written by compare/compare.mjs -->
-|  | bowout | close-with-grace | stoppable | terminus | `server.close()` alone |
-| --- | --- | --- | --- | --- | --- |
-| A request takes 1 second | answered, leaves after 1s | answered, leaves after 6s | answered, leaves after 1s | answered, leaves after 1s | answered, leaves after 7s |
-| A request takes 3 seconds | **answer cut off**, leaves after 2s | answered, leaves after 6s | answered, leaves after 3s | answered, leaves after 3s | answered, leaves after 9s |
-| A large answer to a slow client, started before the signal | answered, leaves after 1s | **answer cut off**, leaves at once | **answer cut off**, leaves at once | **answer cut off**, leaves at once | **answer cut off**, leaves at once |
-| A large answer to a slow client, started after the signal | answered, leaves after 1s | answered, leaves after 6s | answered, leaves after 1s | answered, leaves after 1s | answered, leaves after 7s |
-| 20 clients send one request after another | all answered, leaves at once | **some requests cut off**, leaves after 6s | **some requests cut off**, leaves at once | **some requests cut off**, leaves at once | **some requests cut off**, **still running after 15s** |
-| A connection was opened in advance and never used | leaves after 1s | leaves after 6s | leaves at once | leaves at once | **still running after 15s** |
-| A WebSocket is open | leaves after 2s | leaves after 6s | leaves at once | leaves at once | **still running after 15s** |
-| The database is frozen | logs sent, says what is stuck, leaves after 3s | **logs not sent**, does not say what is stuck, leaves after 6s | **logs not sent**, does not say what is stuck, **still running after 15s** | **logs not sent**, does not say what is stuck, **still running after 15s** | **logs not sent**, does not say what is stuck, **still running after 15s** |
-| Something throws during the shutdown | logs sent, leaves at once | **logs not sent**, leaves at once | **logs not sent**, leaves at once | **logs not sent**, leaves at once | **logs not sent**, leaves at once |
+
 <!-- end of table -->
 
 Node.js 24, bowout from this repository, close-with-grace 2.5.0, stoppable 1.1.0, @godaddy/terminus 4.12.1, all with their defaults except the time limit. The client keeps its connections open, as proxies do.
 
-This is the code on the main branch. bowout 0.2.0 does worse in two rows: it cuts off the large answer that was started before the signal, and it sometimes loses requests of the 20 clients (in 11 of 40 runs on a Mac; the main branch in none of 40).
-
 ## Where bowout is worse
 
-- **A slow request gets less time.** bowout splits the 6 seconds between the three steps, so the request that takes 3 seconds is cut off after 2. The others give it all the time. Give the server step its own limit: `.step("close server", () => server.close(), { limit: "4s" })`.
+- **A very slow request gets a little less time.** bowout keeps a tenth of the limit for each step after the current one. With three steps and 6 seconds, a request gets 4.8 seconds, so the one that takes 5.5 is cut off. The others give it all 6. If your requests need it, raise the limit.
 - **WebSockets are not closed for you.** stoppable and terminus end them, without a closing message to the client. With bowout you [close them in a step](recipes.md#websockets).
 - **terminus also answers health checks.** bowout does not.
 
@@ -50,7 +38,7 @@ After:
 
 ```js
 bowout({ limit: "10s" })
-  .step("close server", () => server.close(), { limit: "8s" })
+  .step("close server", () => server.close())
   .step("close database", () => pool.end());
 ```
 

@@ -131,7 +131,7 @@ describe("recipes", () => {
         const end = await finish(app);
         assert.match(app.out, /logs sent/);
         assert.equal(end.code, freeze ? 1 : 0, app.err);
-        if (freeze) assert.match(app.err, new RegExp(`✗ finish running jobs  stuck, gave up after 6s\\n    still connected to 127\\.0\\.0\\.1:${redisPort}`));
+        if (freeze) assert.match(app.err, new RegExp(`✗ finish running jobs  stuck, gave up after 7\\.[2-9]s\\n    still connected to 127\\.0\\.0\\.1:${redisPort}`));
         else assert.match(app.out, /completed/);
       } finally {
         if (freeze) docker("unpause", redis);

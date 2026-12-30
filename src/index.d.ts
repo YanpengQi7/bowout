@@ -36,7 +36,7 @@ export interface Options {
 }
 
 export interface StepOptions {
-  /** Time for this step. Default: an equal share of the time that is left. */
+  /** Time for this step. Default: the time that is left, except a tenth of the total for each step after it. */
   limit?: Limit;
 }
 

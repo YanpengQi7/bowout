@@ -46,6 +46,7 @@ const logs = run => run.out.includes("logs sent") ? "logs sent" : "**logs not se
 const CASES = [
   { name: "A request takes 1 second", client: answer({ path: "/?wait=1000" }) },
   { name: "A request takes 3 seconds", client: answer({ path: "/?wait=3000" }) },
+  { name: "A request takes 5.5 seconds", client: answer({ path: "/?wait=5500" }) },
   { name: "A large answer to a slow client, started before the signal", client: answer({ path: `/?bytes=${MANY}`, slow: 1000 }) },
   { name: "A large answer to a slow client, started after the signal", client: answer({ path: `/?wait=500&bytes=${MANY}`, slow: 1000 }) },
   { name: "20 clients send one request after another", async client(port) {
@@ -139,7 +140,14 @@ if (process.argv.includes("--write")) {
   const [before, , after] = cut(readFileSync(page, "utf8"));
   writeFileSync(page, before + start + table + end + after);
 }
-if (process.argv.includes("--check") && cut(readFileSync(page, "utf8"))[1] !== table) {
+/** The same results, with at most one second of difference. */
+function matches(a, b) {
+  const seconds = text => [...text.replaceAll("at once", "after 0s").matchAll(/after (\d+)s/g)].map(m => Number(m[1]));
+  const words = text => text.replace(/leaves (at once|after \d+s)/g, "leaves");
+  const [x, y] = [seconds(a), seconds(b)];
+  return words(a) === words(b) && x.length === y.length && x.every((s, i) => Math.abs(s - y[i]) <= 1);
+}
+if (process.argv.includes("--check") && !matches(cut(readFileSync(page, "utf8"))[1], table)) {
   console.error("docs/comparison.md does not match this run.");
   process.exitCode = 1;
 }

@@ -98,7 +98,7 @@
   <div class="how">
     <div>
       <h2>One stuck step cannot use up everyone's time</h2>
-      <p>Steps run in order. Each gets an equal share of the time that is left, so a frozen database cannot stop your logs from being sent.</p>
+      <p>Steps run in order. A step may use all the time that is left, except a tenth of the total for each step after it. So a frozen database cannot stop your logs from being sent.</p>
       <p>When a step gets stuck, bowout names it, lists the addresses the process is still connected to, and moves on.</p>
       <p><a href="https://github.com/YanpengQi7/bowout">Read the code on GitHub</a></p>
     </div>
@@ -149,7 +149,7 @@ const shop = (id, wall, sign) => `
   <g class="stamp" transform="rotate(-9 200 180)"><rect x="118" y="154" width="164" height="50" fill="#0d1416" stroke="#ff5a47" stroke-width="4"/><text x="200" y="189" text-anchor="middle" font-family="Avenir Next Condensed, Arial Narrow, sans-serif" font-weight="700" font-size="30" letter-spacing="4" fill="#ff5a47">KILLED</text></g>
 </svg>`;
 
-// The same rule the package uses: a step may use an equal share of the time that is left.
+// The same rule the package uses: a step may use the time that is left, except a tenth of the total for each step after it.
 function plan(fault, limited) {
   const events = [{ at: 0, line: limited ? `bowout: SIGTERM, closing 3 steps in at most ${LIMIT}s` : "" }];
   let now = 0, unfinished = 0;
@@ -157,7 +157,7 @@ function plan(fault, limited) {
     const stuck = (fault === "job" && i === 1) || (fault === "db" && i === 2);
     if (stuck) events.push({ at: now, add: step.stuck });
     if (stuck && !limited) { events.push({ at: KILL, add: "out killed", line: "<i class=quiet>(no output)</i>\n<i class=bad>Killed after 30s.</i> Exit code 137.\nNothing says which step was stuck.", end: true }); return events; }
-    const takes = stuck ? (LIMIT - now) / (STEPS.length - i) : step.takes;
+    const takes = stuck ? LIMIT - now - (STEPS.length - i - 1) * LIMIT / 10 : step.takes;
     now += takes;
     if (stuck) unfinished++;
     const name = step.name.padEnd(20);

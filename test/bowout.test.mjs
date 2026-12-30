@@ -263,7 +263,7 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.equal(r.exitCode, 1);
     assert.match(r.out, /logs sent/);
     assert.match(r.err, new RegExp(`✗ database  stuck, gave up after [\\d.]+s\\n    still connected to 127\\.0\\.0\\.1:${db.port}\\n  ✓ logs`));
-    took(r, "database", 0.4, 0.9);
+    took(r, "database", 0.8, 1.4);
     assert.match(r.err, /1 step did not finish/);
   });
 
@@ -274,10 +274,40 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.ok(r.ms >= 850 && r.ms < 3000, `${r.ms}`);
   });
 
+  it("lets a slow request use most of the time", async () => {
+    let answer;
+    const r = await run(`
+      ${slowServer(3000)}
+      bowout({ limit: "6s" }).step("server", () => server.close()).step("save", () => {}).step("logs", () => {});`, {
+      onReady: async out => {
+        answer = fetch(`http://127.0.0.1:${port(out)}/`).then(res => res.text());
+        await new Promise(r => setTimeout(r, 100));
+      },
+    });
+    assert.equal(await answer, "finished");
+    assert.equal(r.exitCode, 0, r.err);
+  });
+
+  it("keeps time for the later steps when the first ones are stuck", async () => {
+    const r = await run(`
+      bowout({ limit: "4s" }).step("first", never).step("second", never)
+        .step("logs", async () => { await new Promise(r => setTimeout(r, 200)); console.log("logs sent"); });`);
+    took(r, "first", 3.1, 3.7);
+    took(r, "second", 0.3, 0.8);
+    assert.match(r.out, /logs sent/);
+    assert.match(r.err, /✓ logs/);
+  });
+
+  it("gives every step a turn when there are more than ten", async () => {
+    const r = await run(`const app = bowout({ limit: "1500ms" }); for (let i = 0; i < 15; i++) app.step("step " + i, () => { console.log("turn"); return never(); });`);
+    assert.equal(r.out.match(/turn/g).length, 15);
+    assert.equal(r.err.match(/gave up after 0\.1s/g)?.length, 15, r.err);
+  });
+
   it("uses a step's own limit, but never more than the total", async () => {
     const r = await run(`bowout({ limit: "1s" }).step("short", never, { limit: "200ms" }).step("long", never, { limit: "1m" });`);
     took(r, "short", 0.2, 0.5);
-    took(r, "long", 0.4, 1.2);
+    took(r, "long", 0.7, 1.4);
   });
 
   it("reports a failed step and carries on", async () => {
@@ -290,7 +320,7 @@ describe("bowout", { concurrency: 4 }, () => {
 
   it("tells a stuck step to stop, and survives it failing afterwards", async () => {
     const r = await run(`
-      bowout({ limit: "600ms" })
+      bowout({ limit: "2s" })
         .step("job", ({ signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => { console.log("told to stop"); reject(signal.reason); })))
         .step("last", () => new Promise(r => setTimeout(r, 100)));`);
     assert.match(r.out, /told to stop/);
