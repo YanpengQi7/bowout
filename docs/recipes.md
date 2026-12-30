@@ -25,7 +25,7 @@ bowout()
   .step("finish requests", () => server.close());
 ```
 
-`server.close()` is enough. bowout waits until the last request is answered and drops keep-alive connections that nobody uses.
+`server.close()` is enough. bowout waits until the last request is answered and closes the connections after their last answer.
 
 ## Fastify
 
@@ -38,11 +38,13 @@ app.get("/", async () => {
   await new Promise(resolve => setTimeout(resolve, 1000));
   return "done";
 });
-await app.listen({ port: process.env.PORT });
+await app.listen({ port: process.env.PORT, host: "0.0.0.0" });
 
 bowout()
   .step("close Fastify", () => app.close());
 ```
+
+Set `host`. Without it Fastify listens on `localhost` only, which nothing outside a container can reach.
 
 `app.close()` also runs your `onClose` hooks. If a hook closes the database, a frozen database shows up as "close Fastify". To see it by name, close it in a step of its own.
 
@@ -98,7 +100,7 @@ bowout({ limit: "8s" })
   .step("send logs", () => console.log("logs sent"));
 ```
 
-`worker.close()` waits for the jobs that are running. Give that step most of the time, and keep some for the steps after it.
+BullMQ 6 needs `ioredis` installed next to it. `worker.close()` waits for the jobs that are running. Give that step most of the time, and keep some for the steps after it.
 
 ## Kubernetes
 

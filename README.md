@@ -47,6 +47,8 @@ git clone https://github.com/YanpengQi7/bowout && node bowout/examples/frozen-da
 
 No dependencies. Types included. Node.js 22.12 or newer, with `import` or `require()`.
 
+This page describes version 0.2.0, which is not on npm yet. Until then `npm install bowout` gives you 0.1.0, which can cut off large answers during the shutdown ([changelog](https://github.com/YanpengQi7/bowout/blob/main/CHANGELOG.md)). `npm install github:YanpengQi7/bowout` installs this version.
+
 [Recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md) for Express, Fastify, NestJS, WebSockets, BullMQ workers and Kubernetes. CI runs their code.
 
 ## Why
@@ -69,7 +71,7 @@ I reported these. The projects do not use bowout.
 - **Steps run in order.** A step is finished when its promise settles. A step that returns an `http`, `https` or `net` server is finished when the server has closed.
 - **Time is shared.** Each step gets an equal share of the time that is left. What a quick step does not use goes to the steps after it.
 - **A failed or stuck step is reported, and the next one still runs.** The exit code is 0 when every step finished, and 1 when one did not.
-- **Open requests are answered, unused connections are dropped** while an HTTP server closes. This includes connections that a browser or proxy opened in advance, and clients that send one request after another. With `server.close()` alone, each of these can keep the server open after its last answer.
+- **Open requests are answered, then their connections are closed** while an HTTP server closes. With `server.close()` alone, a keep-alive connection can stay open long after its last answer, and so can one that a browser or proxy opened in advance.
 - **An uncaught error during the shutdown is reported, and the remaining steps still run.** The exit code is then 1.
 - **A second signal exits at once,** so pressing Ctrl-C twice works.
 
@@ -96,6 +98,7 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 - An uncaught error before the shutdown still ends the process at once, unless you set `uncaught: true`. A crash of Node.js itself, such as running out of memory, always does.
 - WebSocket connections stay open until you close them. The [recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md#websockets) show how.
 - A step that is given up on may leave work unfinished. The report tells you which one, not what was lost.
+- `server.close()` itself can cut off an answer that Node.js is still sending at that moment. This is [fixed in Node.js](https://github.com/nodejs/node/pull/67915), but only in new versions.
 - The report lists every open connection, not only the one that is stuck.
 - The addresses come from an internal Node.js function. If Node.js removes it, that line disappears and the rest keeps working.
 

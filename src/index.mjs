@@ -1,12 +1,12 @@
+import { subscribe } from "node:diagnostics_channel";
 import { writeSync } from "node:fs";
 import { Server } from "node:net";
 import { constants } from "node:os";
 import { inspect } from "node:util";
 
 const UNITS = { ms: 1, s: 1000, m: 60_000 };
-/** How long an HTTP connection that has not sent anything yet may still send its first request. */
-const SILENT_MS = 500;
-const CHECK_MS = 50;
+/** How long an unused connection may still send a request that is already on its way. */
+const REUSE_MS = 100, FIRST_REQUEST_MS = 500;
 let active = false;
 
 /** Turns 1500, "1500ms", "1.5s" or "1m" into milliseconds. */
@@ -46,7 +46,7 @@ export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught
     say(`bowout: ${reason}, closing ${count(steps.length, "step")} in at most ${seconds(totalMs)}`, { type: "start", reason, limitMs: totalMs });
     await null; // So that `closing` is set before the first step runs.
 
-    setInterval(drainAll, CHECK_MS);
+    releaseConnections();
     let unfinished = 0;
     for (const [i, step] of steps.entries()) {
       // A stuck step only gets its share of the time left, so every later step still has a turn.
@@ -119,39 +119,40 @@ function closed(server) {
   return new Promise(resolve => {
     const check = () => {
       if (server.listening) return;
-      drain(server);
       server.getConnections((_, open) => {
         if (open) return;
         clearInterval(timer);
         resolve();
       });
     };
-    const timer = setInterval(check, CHECK_MS);
+    const timer = setInterval(check, 50);
     check();
   });
 }
 
-const draining = new Map();
-
-/** Ends the connections of a closing HTTP server that no request is using. Node.js does this only once, when close() is called. */
-function drain(server) {
-  if (server.listening || !server.closeIdleConnections) return;
-  if (!draining.has(server)) {
-    draining.set(server, performance.now());
-    // A client that sends one request after another never leaves an idle moment, so ask it to stop using this connection.
-    server.prependListener("request", (req, res) => {
-      if (req.httpVersionMajor === 1 && !res.headersSent) res.setHeader("Connection", "close");
-    });
-  }
-  server.closeIdleConnections();
-  // Browsers and proxies also open connections in advance. Node.js does not count one as idle before its first request.
-  if (performance.now() - draining.get(server) < SILENT_MS) return;
-  for (const s of openSockets()) if (s.server === server && s.bytesRead === 0) s.destroy();
-}
-
-/** Finds closing servers that no step returned, such as the one inside a framework's own close(). */
-function drainAll() {
-  for (const server of new Set(openSockets().map(s => s.server))) if (server) drain(server);
+/**
+ * server.close() drops the connections that are idle at that moment. The others stay open after their answer, for as long as the
+ * keep-alive timeout or the client wants. This closes them after their answer, for every HTTP server that no longer listens.
+ * It does not call closeIdleConnections() again: in many Node.js versions that cuts off an answer that is still being sent.
+ */
+function releaseConnections() {
+  subscribe("http.server.request.start", ({ server, response }) => {
+    if (!server.listening && !response.headersSent) response.setHeader("Connection", "close");
+  });
+  subscribe("http.server.response.finish", ({ server, socket }) => {
+    if (server.listening) return;
+    // The client may have sent its next request already. That one gets an answer too, and the header above.
+    setTimeout(() => { if (!socket._httpMessage) socket.destroySoon(); }, REUSE_MS);
+  });
+  // Browsers and proxies also open connections in advance. Before version 26.4, Node.js does not count those as idle.
+  const silent = new Map();
+  setInterval(() => {
+    for (const s of openSockets()) {
+      if (!s.server?.closeIdleConnections || s.server.listening || s.bytesRead > 0) continue;
+      if (!silent.has(s)) silent.set(s, performance.now());
+      else if (performance.now() - silent.get(s) > FIRST_REQUEST_MS) s.destroy();
+    }
+  }, REUSE_MS);
 }
 
 const openSockets = () => (process._getActiveHandles?.() ?? []).filter(h => h.remoteAddress && h.remotePort && !h.destroyed);
