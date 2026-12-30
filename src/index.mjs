@@ -7,6 +7,8 @@ import { inspect } from "node:util";
 const UNITS = { ms: 1, s: 1000, m: 60_000 };
 /** How long an unused connection may still send a request that is already on its way. */
 const REUSE_MS = 100, FIRST_REQUEST_MS = 500;
+/** How many uncaught errors are printed. A log that fails for every line would otherwise go on forever. */
+const MAX_ERRORS = 100;
 let active = false;
 
 /** Turns 1500, "1500ms", "1.5s" or "1m" into milliseconds. */
@@ -25,17 +27,30 @@ export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught
   const steps = [];
   let closing, errors = 0;
 
-  const say = (line, entry) => {
-    // A broken logger must not keep the process alive.
-    try { if (log) log(line, entry); } catch {}
+  // A broken logger must not keep the process alive. It may throw, or return a promise that rejects.
+  const send = (to, line, entry) => {
+    try { Promise.resolve(to(line, entry)).catch(() => {}); } catch {}
+  };
+  const say = (line, entry) => { if (log) send(log, line, entry); };
+  const report = (what, error) => {
+    if (++errors > MAX_ERRORS) return;
+    const more = errors === MAX_ERRORS ? "\nbowout: more errors are not shown" : "";
+    // Printed even when `log` is false: the reason for a crash must not get lost.
+    send(log || printLine, `bowout: ${what}: ${text(error)}${more}`, { type: "error", error });
   };
 
   // An uncaught error must not cut the shutdown short: a dying connection often throws one, and later steps still have work to do.
   const onError = error => {
-    errors++;
-    // Printed even when `log` is false: the reason for a crash must not get lost.
-    try { (log || printLine)(`bowout: uncaught error: ${inspect(error)}`, { type: "error", error }); } catch {}
+    report("uncaught error", error);
     closing ??= close("uncaught error", 1);
+  };
+
+  // process.exit() throws when an "exit" listener does, and the process would then stay. The second call skips the listeners.
+  const leave = code => {
+    try { process.exit(code); } catch (error) {
+      report('error in an "exit" listener', error);
+      process.exit(code || 1);
+    }
   };
 
   async function close(reason, code) {
@@ -61,7 +76,7 @@ export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught
     const ms = Math.round(performance.now() - started);
     const exitCode = code || (unfinished || errors ? 1 : 0);
     say(`bowout: exiting after ${seconds(ms)}${unfinished ? `, ${count(unfinished, "step")} did not finish` : ""}`, { type: "end", ms, unfinished, exitCode });
-    process.exit(exitCode);
+    leave(exitCode);
   }
 
   const app = {
@@ -72,7 +87,10 @@ export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught
       return app;
     },
     exit(code = 0, reason = "exit requested") {
-      return closing ??= close(reason, code);
+      const failed = code instanceof Error; // As in main().catch(app.exit)
+      if (!failed && !Number.isInteger(Number(code))) throw new TypeError(`bowout: ${text(code)} is not an exit code. Use a whole number or an Error.`);
+      if (failed) report("error", code);
+      return closing ??= close(reason, failed ? 1 : Number(code));
     },
   };
 
@@ -81,7 +99,7 @@ export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught
     process.on(signal, () => {
       if (closing) {
         say(`bowout: ${signal} again, exiting now`, { type: "forced", signal });
-        process.exit(128 + (constants.signals[signal] ?? 0));
+        leave(128 + (constants.signals[signal] ?? 0));
       }
       closing = close(signal, 0);
     });
@@ -208,11 +226,16 @@ function openConnections() {
 function describe({ step, status, ms, error, connections, clients }, width) {
   const name = step.padEnd(width);
   if (status === "done") return `  ✓ ${name}  ${seconds(ms)}`;
-  if (status === "failed") return `  ✗ ${name}  failed after ${seconds(ms)}: ${error?.message ?? error}`;
+  if (status === "failed") return `  ✗ ${name}  failed after ${seconds(ms)}: ${typeof error?.message === "string" ? error.message : typeof error === "string" ? error : text(error)}`;
   const lines = [`  ✗ ${name}  stuck, gave up after ${seconds(ms)}`];
   if (connections.length) lines.push(`    still connected to ${connections.join(", ")}`);
   if (clients) lines.push(`    ${count(clients, "client")} still connected`);
   return lines.join("\n");
+}
+
+/** Never throws, whatever the value is. */
+function text(value) {
+  try { return inspect(value); } catch { return "a value that cannot be shown"; }
 }
 
 const seconds = ms => `${(ms / 1000).toFixed(1).replace(/\.0$/, "")}s`;

@@ -386,6 +386,37 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.equal(r.err, "");
   });
 
+  it("still exits when the logger returns a promise that rejects", async () => {
+    // The second logger does not hand out its promise, so each rejection is an uncaught error, which is logged again.
+    for (const [log, exitCode] of [["async () => { throw new Error('no log'); }", 0], ["() => { Promise.reject(new Error('no log')); }", 1]]) {
+      const r = await run(`bowout({ log: ${log} }).step("only", () => new Promise(r => setTimeout(r, 100)));`);
+      assert.deepEqual([r.exitCode, r.killedBy], [exitCode, null]);
+    }
+  });
+
+  it("still exits when an exit listener throws", async () => {
+    const listener = `process.on("exit", () => { throw new Error("listener"); });`;
+    const r = await run(`${listener} bowout().step("only", () => {});`);
+    assert.deepEqual([r.exitCode, r.killedBy], [1, null]);
+    assert.match(r.err, /error in an "exit" listener: Error: listener/);
+    const forced = await run(`${listener} bowout().step("stuck", never);`, { signals: ["SIGTERM", "SIGINT"] });
+    assert.deepEqual([forced.exitCode, forced.killedBy], [130, null]);
+  });
+
+  it("still exits when a step throws something that is not an error", async () => {
+    const r = await run(`bowout().step("empty", () => { throw Object.create(null); }).step("object", () => { throw { code: 5 }; }).step("last", () => console.log("last"));`);
+    assert.deepEqual([r.exitCode, r.killedBy], [1, null]);
+    assert.match(r.err, /✗ empty   failed after [\d.]+s: \[Object: null prototype\] {}\n  ✗ object  failed after [\d.]+s: { code: 5 }/);
+    assert.match(r.out, /last/);
+  });
+
+  it("can be started with an error, which is printed", async () => {
+    const r = await run(`const app = bowout().step("only", () => console.log("closing")); Promise.reject(new Error("no config")).catch(app.exit);`, { signals: [] });
+    assert.deepEqual([r.exitCode, r.killedBy], [1, null]);
+    assert.match(r.err, /bowout: error: Error: no config\n    at /);
+    assert.match(r.out, /closing/);
+  });
+
   it("explains wrong usage", async () => {
     const r = await run(`
       const fails = f => { try { f(); console.log("no error"); } catch (e) { console.log(e.message); } };
@@ -393,8 +424,9 @@ describe("bowout", { concurrency: 4 }, () => {
       fails(() => bowout({ limit: 0 }));
       const app = bowout();
       fails(() => bowout());
-      fails(() => app.step("no function"));`);
-    assert.match(r.out, /"20 seconds" is not a time limit.*\n.*"0" is not a time limit.*\n.*already set up.*\n.*use \.step/);
+      fails(() => app.step("no function"));
+      fails(() => app.exit({}));`);
+    assert.match(r.out, /"20 seconds" is not a time limit.*\n.*"0" is not a time limit.*\n.*already set up.*\n.*use \.step.*\n.*{} is not an exit code/);
   });
 
   it("works with require()", async () => {
