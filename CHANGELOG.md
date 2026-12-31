@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- `signals: ["SIGTERM", "SIGBREAK"]` ended a service at the start on Linux and macOS, since 0.3.0. SIGBREAK is Ctrl-Break on Windows, and `SIGINFO` and others also exist only on some systems. They are accepted everywhere again. A misspelled signal is still an error.
+- The report of 0.4.0 counted an open WebSocket of `@fastify/websocket` as a request that did not get an answer. It also told a step that calls `server.closeAllConnections()` to wait for its server.
+- The process stayed forever when a step failed with an error that throws when its message or its list of errors is read.
+
 ## 0.4.0 (December 31, 2026)
 
 - The report says when requests are cut off because a step closed an HTTP server without waiting for it, as in `() => { server.close(); }`. Until now, every step had a ✓. The exit code is still 0. Loggers get an entry with the type `unanswered`.
