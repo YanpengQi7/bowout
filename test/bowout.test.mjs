@@ -410,6 +410,16 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.ok(r.ms < 5000, `${r.ms}`);
   });
 
+  it("takes the same signal twice in a row as one, but still exits when it comes again later", async () => {
+    // As under nodemon: the terminal sends Ctrl-C to all processes, and the parent passes it on a few milliseconds later.
+    const twice = `setTimeout(() => { process.kill(process.pid, "SIGINT"); setTimeout(() => process.kill(process.pid, "SIGINT"), 5); }, 50);`;
+    const once = await run(`bowout().step("save", async () => { await new Promise(r => setTimeout(r, 300)); console.log("saved"); }); ${twice}`, { signals: [] });
+    assert.match(once.out, /saved/);
+    assert.equal(once.exitCode, 0, once.err);
+    const again = await run(`bowout().step("stuck", never); ${twice} setTimeout(() => process.kill(process.pid, "SIGINT"), 600);`, { signals: [] });
+    assert.equal(again.exitCode, 130, again.err);
+  });
+
   it("can be started from code, once, with an exit code", async () => {
     const r = await run(`const app = bowout().step("only", () => console.log("closing")); app.exit(3, "bad config"); app.exit(4);`, { signals: [] });
     assert.equal(r.exitCode, 3);

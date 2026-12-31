@@ -11,6 +11,8 @@ const REUSE_MS = 100, FIRST_REQUEST_MS = 500;
 const MAX_ERRORS = 100;
 /** A longer timer would fire at once. */
 const MAX_LIMIT_MS = 2 ** 31 - 1;
+/** The same signal again within this time is the same one, passed on by a parent such as nodemon or `node --watch`. */
+const SAME_SIGNAL_MS = 100;
 let active = false;
 
 /** Turns 1500, "1500ms", "1.5s" or "1m" into milliseconds. */
@@ -44,7 +46,7 @@ export function bowout(options = {}) {
   active = true;
 
   const steps = [];
-  let closing, errors = 0;
+  let closing, errors = 0, last = {};
 
   // A broken logger must not keep the process alive. It may throw, or return a promise that rejects.
   const send = (to, line, entry) => {
@@ -117,6 +119,9 @@ export function bowout(options = {}) {
   if (uncaught) process.on("uncaughtException", onError);
   for (const signal of signals) {
     process.on(signal, () => {
+      const now = performance.now(), doubled = last.signal === signal && now - last.at < SAME_SIGNAL_MS;
+      last = { signal, at: now };
+      if (doubled) return;
       if (closing) {
         say(`bowout: ${signal} again, exiting now`, { type: "forced", signal });
         leave(128 + (constants.signals[signal] ?? 0));
