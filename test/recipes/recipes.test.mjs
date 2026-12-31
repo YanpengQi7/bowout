@@ -118,6 +118,24 @@ describe("recipes", () => {
     assert.equal((await finish(app)).code, 0, app.err);
   });
 
+  for (const signal of ["SIGTERM", "SIGINT"]) {
+    it(`Cluster: ${signal === "SIGTERM" ? "SIGTERM to the primary" : "Ctrl-C, which reaches all processes,"} lets the workers answer`, async () => {
+      const app = await start("Cluster", { extra: 'if (cluster.isPrimary) for (const w of Object.values(cluster.workers)) console.log(`worker=${w.process.pid}`);' });
+      await listening(app);
+      const workers = [...app.out.matchAll(/worker=(\d+)/g)].map(m => Number(m[1]));
+      assert.equal(workers.length, 2);
+      await wait(500); // Both workers are listening.
+      const answers = Promise.all([1, 2].map(() => fetch(`http://127.0.0.1:${app.port}/`).then(res => res.text())));
+      await wait(300);
+      app.child.kill(signal);
+      if (signal === "SIGINT") for (const pid of workers) process.kill(pid, signal);
+      assert.deepEqual(await answers, ["done", "done"]);
+      assert.equal((await finish(app)).code, 0, app.err);
+      assert.equal(app.err.match(/✓ finish requests/g)?.length, 2, app.err);
+      assert.match(app.err, /✓ stop workers/);
+    });
+  }
+
   it("Event streams: answers the open request and ends the stream, then exits with 0", async () => {
     const app = await start("Event streams");
     await listening(app);

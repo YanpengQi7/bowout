@@ -15,6 +15,8 @@ export type Entry =
       error?: unknown;
       /** Set when the status is "stuck": addresses the process is still connected to. */
       connections?: string[];
+      /** Set when the status is "stuck": addresses the process is still trying to connect to, or host names it is still looking up. */
+      connecting?: string[];
       /** Set when the status is "stuck": how many clients are still connected to this process. */
       clients?: number;
     }

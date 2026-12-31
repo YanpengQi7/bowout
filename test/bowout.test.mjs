@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -122,7 +122,7 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.equal(r.exitCode, 0, r.err);
   });
 
-  it("waits for several servers that one step closes", async () => {
+  for (const all of ["all", "allSettled"]) it(`waits for several servers that one step closes with Promise.${all}()`, async () => {
     let answers;
     const r = await run(`
       import http from "node:http";
@@ -133,7 +133,7 @@ describe("bowout", { concurrency: 4 }, () => {
       };
       const api = await start(), admin = await start();
       console.log("ports=" + api.address().port + "," + admin.address().port);
-      bowout().step("servers", () => Promise.all([api.close(), admin.close()]));`, {
+      bowout().step("servers", () => Promise.${all}([api.close(), admin.close()]));`, {
       onReady: async out => {
         answers = Promise.allSettled(/ports=(.*)/.exec(out)[1].split(",").map(p => fetch(`http://127.0.0.1:${p}/`).then(res => res.text())));
         await new Promise(r => setTimeout(r, 200));
@@ -357,6 +357,64 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.match(r.err, new RegExp(`✗ database  stuck, gave up after [\\d.]+s\\n    still connected to 127\\.0\\.0\\.1:${db.port}\\n  ✓ logs`));
     took(r, "database", 0.8, 1.4);
     assert.match(r.err, /1 step did not finish/);
+  });
+
+  it("names the address that a stuck step cannot connect to, and the host name that it is looking up", async () => {
+    // The kernel accepts connections for a process that is busy, until the backlog is full. After that, it lets them wait.
+    const busy = spawn(process.execPath, ["-e", `
+      const server = require("net").createServer().listen({ port: 0, host: "127.0.0.1", backlog: 1 }, () => { require("fs").writeSync(1, String(server.address().port)); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); });`]);
+    try {
+      const port = Number(await new Promise(r => busy.stdout.once("data", r)));
+      const r = await run(`
+        import net from "node:net";
+        const connect = () => net.connect(${port}, "127.0.0.1").on("error", () => {});
+        bowout({ limit: "1s" }).step("save", () => { for (let i = 0; i < 10; i++) connect(); return never(); });`);
+      assert.match(r.err, new RegExp(`✗ save  stuck, gave up after [\\d.]+s\n(    still connected to .*\n)?    still trying to reach 127\\.0\\.0\\.1:${port}\nbowout`));
+    } finally {
+      busy.kill("SIGKILL");
+    }
+    // A real lookup may fail at once, so show bowout one that is not finished.
+    const lookup = await run(`
+      class GetAddrInfoReqWrap { hostname = "db.internal"; }
+      process._getActiveRequests = () => [new GetAddrInfoReqWrap(), { constructor: {} }];
+      bowout({ limit: "300ms" }).step("save", never);`);
+    assert.match(lookup.err, /gave up after [\d.]+s\n    still trying to reach db\.internal\nbowout/);
+  });
+
+  it("counts the clients of a server on a Unix socket", { skip: process.platform === "win32" }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), "bowout-"));
+    const path = join(folder, "http.sock");
+    try {
+      const r = await run(`
+        import http from "node:http";
+        const server = http.createServer(() => {}).listen(${JSON.stringify(path)}); await new Promise(r => server.once("listening", r));
+        bowout({ limit: "400ms" }).step("server", () => server.close());`, {
+        onReady: async () => { http.get({ socketPath: path, path: "/" }).on("error", () => {}); await new Promise(r => setTimeout(r, 200)); },
+      });
+      assert.match(r.err, /✗ server  stuck, gave up after [\d.]+s\n    1 client still connected/);
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
+  });
+
+  it("says in a cluster worker, too, which step did not wait for its server", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "bowout-")), worker = join(folder, "worker.mjs");
+    writeFileSync(worker, `import { bowout } from ${JSON.stringify(entry)}; ${slowServer(3000)}
+      bowout().step("http", () => { server.close(); });`);
+    try {
+      const r = await run(`
+        import cluster from "node:cluster";
+        cluster.setupPrimary({ exec: ${JSON.stringify(worker)}, execArgv: [] });
+        const worker = cluster.fork();
+        const { port } = await new Promise(r => worker.once("listening", r));
+        fetch("http://127.0.0.1:" + port).catch(() => {});
+        setTimeout(() => worker.process.kill("SIGTERM"), 300);
+        worker.once("exit", code => process.exit(code));`, { signals: [] });
+      assert.match(r.err, /1 request did not get a complete answer, because the step "http"/);
+      assert.equal(r.exitCode, 0);
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
   });
 
   it("stays inside the limit when every step is stuck", async () => {
