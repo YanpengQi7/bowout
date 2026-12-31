@@ -44,7 +44,7 @@ export interface Bowout {
   /**
    * Adds a step. Steps run one after another, in the order they were added.
    * A step is finished when the returned promise settles. If it returns a `net`, `http` or `https` server,
-   * it is finished when that server has closed.
+   * or a list of them, it is finished when they have closed.
    */
   step(name: string, close: (context: { signal: AbortSignal }) => unknown, options?: StepOptions): Bowout;
   /** Starts the shutdown from your own code. An `Error` instead of a code is reported, and the exit code is then 1. */
