@@ -190,6 +190,8 @@ if (cluster.isPrimary) {
 
 Give the primary a little more time than its workers. If you start a new worker when one exits, do not do that during the shutdown.
 
+On Windows, `worker.process.kill()` ends the worker at once and cuts off its requests. There, use `worker.send("stop")` in the primary and `process.on("message", () => app.exit())` in the workers, where `app` is what `bowout()` returns.
+
 ## Kubernetes
 
 Kubernetes sends SIGTERM and stops routing traffic to the pod at the same moment. New requests can therefore still arrive for a few seconds. Wait before you close the server:

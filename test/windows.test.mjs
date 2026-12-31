@@ -12,7 +12,6 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 /** Runs a service in a console window of its own, does `event` to it, and returns what it wrote to a file and what the window showed. */
 async function inConsole(event, signals) {
   const folder = mkdtempSync(join(tmpdir(), "bowout-")), log = join(folder, "log"), screen = join(folder, "screen"), service = join(folder, "service.mjs");
-  writeFileSync(log, "");
   writeFileSync(service, `
     import { appendFileSync } from "node:fs";
     import { bowout } from ${JSON.stringify(new URL("../src/index.mjs", import.meta.url).href)};
@@ -29,7 +28,6 @@ async function inConsole(event, signals) {
     const read = path => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
     const done = () => /exit/.test(read(log)) && (event !== "ctrl-c" || read(screen).endsWith("end\n"));
     for (let i = 0; i < 300 && !done(); i++) await wait(100);
-    console.error("DEBUG", event, JSON.stringify([read(log), read(log + ".trace"), read(log + ".err")]));
     return { log: read(log), screen: read(screen) };
   } finally {
     rmSync(folder, { recursive: true, maxRetries: 20, retryDelay: 200 });
@@ -40,7 +38,8 @@ describe("in a Windows console", { skip: process.platform !== "win32" && "needs 
   it("runs the steps after Ctrl-C and shows a readable report", async () => {
     const { log, screen } = await inConsole("ctrl-c", ["SIGTERM", "SIGINT"]);
     assert.equal(log, "ready\nsaved\nexit 1\n");
-    assert.match(screen, /bowout: SIGINT, closing 2 steps in at most 4s\n  ✓ save .*1[\d.]*s\n  ✗ 数 ?据 ?库 .*failed after 0s: 连 ?接 ?失 ?败\nbowout: exiting after 1[\d.]*s, 1 step did not finish\n/);
+    // Each of these characters takes two cells, and PowerShell reads it from both.
+    assert.match(screen, /bowout: SIGINT, closing 2 steps in at most 4s\n  ✓ save .*1[\d.]*s\n  ✗ 数+据+库+ .*failed after 0s: 连+接+失+败+\nbowout: exiting after 1[\d.]*s, 1 step did not finish\n/);
   });
 
   for (const [event, signal] of [["ctrl-break", "SIGBREAK"], ["close", "SIGHUP"]]) it(`runs the steps after ${event} when "signals" has ${signal}`, async () => {
