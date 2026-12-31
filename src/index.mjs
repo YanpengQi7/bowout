@@ -2,6 +2,7 @@ import { subscribe } from "node:diagnostics_channel";
 import { writeSync } from "node:fs";
 import { Server, Socket } from "node:net";
 import { constants } from "node:os";
+import { isatty } from "node:tty";
 import { inspect } from "node:util";
 
 const UNITS = { ms: 1, s: 1000, m: 60_000 };
@@ -333,6 +334,8 @@ const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 let patienceMs = 1000;
 
 function printLine(line) {
+  // A Windows console reads bytes in an old encoding and would show "Γ£ô" for "✓". This gives it text, and also writes at once.
+  if (process.platform === "win32" && isatty(2)) return void process.stderr.write(`${line}\n`);
   // Written directly, because process.exit() can drop output that is still queued.
   let rest = Buffer.from(`${line}\n`);
   while (rest.length) {
