@@ -246,6 +246,42 @@ describe("bowout", { concurrency: 4 }, () => {
     took(r, "server", 0, 1.5);
   });
 
+  it("answers an open request in a way that the client does not send its next one here", async () => {
+    // The next request would take longer than the time that is left, and be cut off.
+    let first, next;
+    const r = await run(`${slowServer(2500)}
+      bowout({ limit: "4s" }).step("close server", () => server.close());`, {
+      onReady: async out => {
+        const agent = new http.Agent({ keepAlive: true });
+        const get = () => new Promise(resolve => {
+          http.get({ host: "127.0.0.1", port: port(out), agent }, res => res.resume().on("end", () => resolve(res.headers.connection)))
+            .on("error", error => resolve(error.code));
+        });
+        first = get();
+        next = first.then(() => new Promise(setImmediate)).then(get);
+        await new Promise(r => setTimeout(r, 200));
+      },
+    });
+    assert.equal(await first, "close");
+    assert.equal(await next, "ECONNREFUSED"); // Another process would answer it.
+    assert.match(r.err, /✓ close server/);
+    assert.equal(r.exitCode, 0);
+  });
+
+  it("answers two requests that a client sent at once", async () => {
+    let text = "";
+    const r = await run(`${slowServer(700)}
+      bowout().step("close server", () => server.close());`, {
+      onReady: async out => {
+        const client = (await connect(out)).setEncoding("utf8").on("data", d => { text += d; });
+        client.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n".repeat(2));
+        await new Promise(r => setTimeout(r, 200));
+      },
+    });
+    assert.equal(text.match(/finished/g)?.length, 2);
+    assert.equal(r.exitCode, 0);
+  });
+
   it("counts the clients that keep a server open", async () => {
     const r = await run(`
       import http from "node:http";

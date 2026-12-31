@@ -195,7 +195,7 @@ function releaseConnections() {
   const add = server => {
     if (!server?.closeIdleConnections || servers.has(server)) return;
     servers.add(server);
-    closeIdleGently(server);
+    closeIdleGently(server, look);
   };
   const look = () => {
     for (const handle of handles()) add(handle.server);
@@ -203,6 +203,7 @@ function releaseConnections() {
       if (server.listening) continue;
       // Browsers and proxies also open connections in advance. Before version 26.4, Node.js does not count those as idle.
       for (const socket of clientsOf(server)) {
+        askToLeave(socket);
         if (socket.bytesRead > 0) continue;
         if (!silent.has(socket)) silent.set(socket, performance.now());
         else if (performance.now() - silent.get(socket) > FIRST_REQUEST_MS) socket.destroy();
@@ -223,14 +224,23 @@ function releaseConnections() {
 }
 
 /**
+ * Tells a client that waits for an answer to use another connection afterwards. Without this it sends its next request here, which
+ * may take longer than the time that is left. A client that has sent that request already (pipelining) must get both answers.
+ */
+function askToLeave({ _httpMessage: answer, parser }) {
+  if (answer && parser?.incoming === answer.req) answer.shouldKeepAlive = false; // Node.js then adds "Connection: close".
+}
+
+/**
  * server.close() calls closeIdleConnections(), which cuts off two kinds of requests: one that is on its way at that moment, and in
  * most Node.js versions also one whose answer is still being sent (https://github.com/nodejs/node/pull/67915). This one waits a
  * moment, and leaves both alone.
  */
-function closeIdleGently(server) {
+function closeIdleGently(server, onClose) {
   const list = connectionList(server);
   if (!list?.idle) return;
   server.closeIdleConnections = () => {
+    setImmediate(onClose); // The server has stopped listening by then.
     const before = new Set(list.idle());
     setTimeout(() => {
       for (const connection of list.idle()) {

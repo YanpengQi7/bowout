@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- A slow service could cut off requests and report its healthy server as stuck. A client that got its answer during the shutdown was not told to leave, and sent its next request on the same connection. If that one took longer than the time that was left, it was lost. Requests that are open when the server closes are now answered with `Connection: close`.
+
 ## 0.4.1 (December 31, 2026)
 
 Fixed:
