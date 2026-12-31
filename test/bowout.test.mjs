@@ -476,6 +476,25 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.match(r.out, /"20 seconds" is not a time limit.*\n.*"0" is not a time limit.*\n.*already set up.*\n.*use \.step.*\n.*{} is not an exit code/);
   });
 
+  it("refuses options that would only show at the shutdown that they are wrong", async () => {
+    const r = await run(`
+      const fails = f => { try { f(); console.log("no error"); } catch (e) { console.log(e.name + ": " + e.message); } };
+      fails(() => bowout("20s"));
+      fails(() => bowout(null));
+      fails(() => bowout({ limit: "40000m" }));
+      fails(() => bowout({ log: { info() {} } }));
+      fails(() => bowout({ signals: "SIGTERM" }));
+      fails(() => bowout({ signals: ["SIGTREM"] }));
+      fails(() => bowout({ signals: ["SIGKILL"] }));
+      const app = bowout({ log: false }); // None of the above counts as set up.
+      fails(() => app.step("one", () => {}, "2s"));`);
+    const lines = r.out.split("\n");
+    for (const [i, part] of ["'20s' is not an options object", "null is not an options object", '"40000m" is not a time limit', '"log" must be a function', '"signals" must be a list', "'SIGTREM' is not a signal", "no process can handle SIGKILL", "'2s' is not an options object"].entries()) {
+      assert.ok(lines[i].startsWith("TypeError: bowout: ") && lines[i].includes(part), `${lines[i]}\nexpected: ${part}`);
+    }
+    assert.equal(r.exitCode, 0, r.err);
+  });
+
   it("works with require()", async () => {
     const r = await run(`bowout().step("only", () => {});`, { type: "commonjs" });
     assert.equal(r.exitCode, 0, r.err);

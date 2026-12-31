@@ -9,18 +9,37 @@ const UNITS = { ms: 1, s: 1000, m: 60_000 };
 const REUSE_MS = 100, FIRST_REQUEST_MS = 500;
 /** How many uncaught errors are printed. A log that fails for every line would otherwise go on forever. */
 const MAX_ERRORS = 100;
+/** A longer timer would fire at once. */
+const MAX_LIMIT_MS = 2 ** 31 - 1;
 let active = false;
 
 /** Turns 1500, "1500ms", "1.5s" or "1m" into milliseconds. */
 function parseLimit(value) {
   const [, amount, unit] = /^(\d+(?:\.\d+)?)(ms|s|m)$/.exec(typeof value === "number" ? `${value}ms` : value) ?? [];
   const ms = Number(amount) * UNITS[unit];
-  if (!(ms > 0)) throw new TypeError(`bowout: "${value}" is not a time limit. Use milliseconds, or text such as "500ms", "20s" or "1m".`);
+  if (!(ms > 0 && ms <= MAX_LIMIT_MS)) throw new TypeError(`bowout: "${value}" is not a time limit. Use milliseconds, or text such as "500ms", "20s" or "1m", up to 24 days.`);
   return ms;
 }
 
-export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught = false, log = printLine } = {}) {
+// Without these checks a mistake shows only at the shutdown: no report, the wrong limit, or no shutdown at all.
+function checkObject(options, example) {
+  if (options === null || typeof options !== "object") throw new TypeError(`bowout: ${text(options)} is not an options object. Use ${example}.`);
+}
+function checkSignals(signals) {
+  if (!Array.isArray(signals)) throw new TypeError(`bowout: "signals" must be a list, such as ["SIGTERM", "SIGINT"], not ${text(signals)}.`);
+  for (const signal of signals) {
+    if (signal === "SIGKILL" || signal === "SIGSTOP") throw new TypeError(`bowout: no process can handle ${signal}. Use SIGTERM.`);
+    // Windows does not know all signals, and a service may name one that it only gets elsewhere.
+    if (!(signal in constants.signals) && process.platform !== "win32") throw new TypeError(`bowout: ${text(signal)} is not a signal. Use names such as "SIGTERM".`);
+  }
+}
+
+export function bowout(options = {}) {
+  checkObject(options, '{ limit: "8s" }');
+  const { limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught = false, log = printLine } = options;
   const totalMs = parseLimit(limit);
+  checkSignals(signals);
+  if (log && typeof log !== "function") throw new TypeError('bowout: "log" must be a function, such as (line, entry) => logger.info(entry), or false.');
   if (active) throw new Error("bowout: already set up in this process. Add your steps to the first one.");
   active = true;
 
@@ -82,6 +101,7 @@ export function bowout({ limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught
   const app = {
     step(name, close, options = {}) {
       if (typeof name !== "string" || typeof close !== "function") throw new TypeError('bowout: use .step("name", () => close())');
+      checkObject(options, '.step("name", close, { limit: "2s" })');
       if (closing) throw new Error(`bowout: cannot add "${name}", the process is already closing.`);
       steps.push({ name, close, limitMs: options.limit === undefined ? undefined : parseLimit(options.limit) });
       return app;
