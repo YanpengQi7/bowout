@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2 (December 31, 2026)
 
 Fixed:
 
