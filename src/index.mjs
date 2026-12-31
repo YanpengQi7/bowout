@@ -1,6 +1,6 @@
 import { subscribe } from "node:diagnostics_channel";
 import { writeSync } from "node:fs";
-import { Server } from "node:net";
+import { Server, Socket } from "node:net";
 import { constants } from "node:os";
 import { inspect } from "node:util";
 
@@ -92,7 +92,8 @@ export function bowout(options = {}) {
       // to finish, and a stuck step cannot take the turn of the later ones. With more than ten steps, each gets an equal share.
       const later = steps.length - i - 1;
       const reserve = Math.min(totalMs / 10, left() / (later + 1));
-      const listening = handles().filter(h => h instanceof Server && h.listening);
+      // In a cluster worker, the server itself is not among the handles, but its clients are.
+      const listening = new Set(handles().map(h => h.server ?? h).filter(h => h instanceof Server && h.listening));
       const entry = await run(step, Math.min(step.limitMs ?? left() - later * reserve, left()));
       if (entry.status !== "done") unfinished++;
       else for (const server of listening) if (!server.listening) closedBy.set(server, step.name);
@@ -168,9 +169,9 @@ async function run(step, limitMs) {
   return entry;
 }
 
-/** server.close() returns the server, not a promise, so wait for the server itself. Promise.all() of several gives a list. */
+/** server.close() returns the server, not a promise, so wait for the server itself. Promise.all() and allSettled() of several give a list. */
 function closed(server) {
-  if (Array.isArray(server)) return Promise.all(server.map(closed));
+  if (Array.isArray(server)) return Promise.all(server.map(s => closed(s?.status === "fulfilled" ? s.value : s)));
   if (!(server instanceof Server)) return;
   return new Promise(resolve => {
     const check = () => {
@@ -265,19 +266,28 @@ const unanswered = server => [...clientsOf(server)].filter(({ destroyed, _httpMe
 /** Internal to Node.js, so everything that uses it must also work when this is empty. */
 const handles = () => (process._getActiveHandles?.() ?? []).filter(h => !h.destroyed);
 
-/** What still holds the process open: addresses it is connected to, and how many clients are connected to it. */
+const address = (host, port) => `${host.includes(":") ? `[${host}]` : host}:${port}`;
+
+/**
+ * What still holds the process open: addresses it is connected to, those it is still trying to reach (or names, while it looks them
+ * up), and how many clients are connected to it.
+ */
 function openConnections() {
-  const sockets = handles().filter(h => h.remoteAddress && h.remotePort);
-  const outgoing = sockets.filter(s => !s.server).map(s => `${s.remoteFamily === "IPv6" ? `[${s.remoteAddress}]` : s.remoteAddress}:${s.remotePort}`);
-  return { connections: [...new Set(outgoing)], clients: sockets.length - outgoing.length };
+  const outgoing = handles().filter(h => !h.server && h.remoteAddress && h.remotePort).map(s => address(s.remoteAddress, s.remotePort));
+  // Internal to Node.js as well. A socket does not know its address before it is connected, only the request to connect does.
+  const pending = (process._getActiveRequests?.() ?? []).map(r => r.constructor.name === "TCPConnectWrap" && r.address ? address(r.address, r.port) : r.hostname);
+  // A client of a server that listens on a Unix socket has no address.
+  const clients = handles().filter(h => h instanceof Socket && h.server instanceof Server).length;
+  return { connections: [...new Set(outgoing)], connecting: [...new Set(pending.filter(p => typeof p === "string"))], clients };
 }
 
-function describe({ step, status, ms, error, connections, clients }, width) {
+function describe({ step, status, ms, error, connections, connecting, clients }, width) {
   const name = step.padEnd(width);
   if (status === "done") return `  ✓ ${name}  ${seconds(ms)}`;
   if (status === "failed") return `  ✗ ${name}  failed after ${seconds(ms)}: ${reason(error)}`;
   const lines = [`  ✗ ${name}  stuck, gave up after ${seconds(ms)}`];
   if (connections.length) lines.push(`    still connected to ${connections.join(", ")}`);
+  if (connecting.length) lines.push(`    still trying to reach ${connecting.join(", ")}`);
   if (clients) lines.push(`    ${count(clients, "client")} still connected`);
   return lines.join("\n");
 }

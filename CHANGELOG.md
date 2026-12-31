@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+Added:
+
+- A stuck step now also says which address it could not connect to, or which host name it was still looking up: `still trying to reach 10.0.0.5:5432`. Until now, the report named only connections that were already open, so it named nothing when a database could not be reached at all. Loggers get the list as `connecting`.
+- A [recipe for `node:cluster`](docs/recipes.md#cluster). A platform signals only the primary, and when that ends, the open requests of its workers are cut off.
+
 Fixed:
 
+- A step that returned `Promise.allSettled([api.close(), admin.close()])` did not wait for its servers, and could cut off open requests.
+- The report did not count clients of a server that listens on a Unix socket, for example behind nginx.
+- In a worker of `node:cluster`, the report did not say that a step cut off requests because it did not wait for its server.
 - A slow service could cut off requests and report its healthy server as stuck. A client that got its answer during the shutdown was not told to leave, and sent its next request on the same connection. If that one took longer than the time that was left, it was lost. Requests that are open when the server closes are now answered with `Connection: close`.
 - The [recipe for Fastify](docs/recipes.md#fastify) answered a request that arrived just after the signal with a 503 error. If you copied it, add `return503OnClosing: false`.
 - The `log` example in the README lost the reason of an error with pino and other JSON loggers. Use `logger.info(entry, line)`.

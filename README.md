@@ -49,7 +49,7 @@ No dependencies. Types included. Node.js 22.12 or newer, with `import` or `requi
 
 Versions before 0.4.1 can stay forever after the shutdown, and those before 0.3.0 can also cut off open requests. Use 0.4.1 or later ([changelog](https://github.com/YanpengQi7/bowout/blob/main/CHANGELOG.md)).
 
-[Recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md) for Express, Fastify, NestJS, Next.js, WebSockets, BullMQ workers and Kubernetes. CI runs their code.
+[Recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md) for Express, Fastify, NestJS, Next.js, WebSockets, BullMQ workers, `node:cluster` and Kubernetes. CI runs their code.
 
 ## Why
 
@@ -101,7 +101,7 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 - An uncaught error before the shutdown still ends the process at once, unless you set `uncaught: true`. A crash of Node.js itself, such as running out of memory, always does.
 - WebSocket connections, event streams (SSE), and on Node.js 22 also HTTP/2 connections, stay open until you close them. The [recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md#websockets) show how.
 - A step that is given up on may leave work unfinished. The report tells you which one, not what was lost.
-- The report lists every open connection, not only the one that is stuck.
+- The report lists every open connection, not only the one that is stuck. It cannot name a database that is connected through a Unix socket.
 - The addresses, and the care for unused connections and unfinished answers, rely on internals of Node.js. If Node.js removes them, bowout still runs your steps on time, but without these.
 
 ## Compared with

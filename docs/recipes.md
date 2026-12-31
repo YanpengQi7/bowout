@@ -9,6 +9,7 @@ CI runs every JavaScript block on this page as it is written. A client sends a r
 - [Event streams](#event-streams)
 - [HTTP/2](#http2)
 - [BullMQ worker](#bullmq-worker)
+- [Cluster](#cluster)
 - [Kubernetes](#kubernetes)
 - [Uncaught errors](#uncaught-errors)
 - [Next.js](#nextjs)
@@ -159,6 +160,35 @@ bowout({ limit: "8s" })
 ```
 
 BullMQ 6 needs `ioredis` installed next to it. `worker.close()` waits for the jobs that are running. With these two steps they get up to 7.2 of the 8 seconds. Raise `limit` if your jobs take longer.
+
+## Cluster
+
+With `node:cluster`, a platform sends the signal to the primary only. If that one just ends, its workers end with it, and their open requests are cut off. So the primary passes the signal on and waits:
+
+```js
+import cluster from "node:cluster";
+import { once } from "node:events";
+import http from "node:http";
+import { bowout } from "bowout";
+
+if (cluster.isPrimary) {
+  for (let i = 0; i < 2; i++) cluster.fork();
+
+  bowout({ limit: "9s" })
+    .step("stop workers", () => Promise.all(Object.values(cluster.workers).map(worker => {
+      worker.process.kill("SIGTERM");
+      return once(worker, "exit");
+    })));
+} else {
+  const server = http.createServer((req, res) => setTimeout(() => res.end("done"), 1000)).listen(process.env.PORT);
+
+  process.on("SIGINT", () => {}); // Ctrl-C reaches the workers too. The primary tells them when to stop.
+  bowout({ limit: "8s", signals: ["SIGTERM"] })
+    .step("finish requests", () => server.close());
+}
+```
+
+Give the primary a little more time than its workers. If you start a new worker when one exits, do not do that during the shutdown.
 
 ## Kubernetes
 
