@@ -165,8 +165,10 @@ describe("recipes", () => {
       export const never: Promise<never> = app.exit(1, "bad config");`;
     for (const name of ["types.mts", "types.cts"]) writeFileSync(new URL(name, folder), code);
     const tsc = fileURLToPath(new URL("node_modules/typescript/bin/tsc", here));
-    const run = (...args) => { try { execFileSync(process.execPath, [tsc, "--noEmit", "--strict", "--types", "node", ...args], { cwd: fileURLToPath(folder), encoding: "utf8" }); } catch (e) { assert.fail(e.stdout || e.message); } };
+    const run = (...args) => { try { execFileSync(process.execPath, [tsc, "--noEmit", "--strict", ...args], { cwd: fileURLToPath(folder), encoding: "utf8" }); } catch (e) { assert.fail(e.stdout || e.message); } };
+    // Without --types node, which TypeScript 6 and newer no longer add by themselves.
     run("--module", "nodenext", "types.mts", "types.cts");
+    run("--module", "node16", "types.mts", "types.cts"); // Here require() of an ES module is an error, so CommonJS needs its own declaration.
     run("--module", "esnext", "--moduleResolution", "bundler", "types.mts");
   });
 });

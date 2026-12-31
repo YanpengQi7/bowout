@@ -10,6 +10,8 @@ Fixed:
 - A step that returned several servers, as in `Promise.all([api.close(), admin.close()])`, was reported as finished at once, and the process left while requests were still open. bowout now waits for all of them.
 - Wrong options were ignored without a word, and are now an error at the start: a `log` that is not a function, such as `log: logger` (nothing was printed), `signals: "SIGTERM"` or a misspelled signal (the steps never ran), and `.step(name, close, "2s")` or `bowout("20s")` (the limit was not used).
 - A limit above 24 days was over at once. It is now an error.
+- TypeScript refused `import { bowout } from "bowout"` in a CommonJS project (TS1479) with `"module": "node16"` or `"node18"`, and with every TypeScript before 5.8, although `require()` works.
+- TypeScript 6 and newer reported `Cannot find namespace 'NodeJS'` inside bowout when `types` in `tsconfig.json` did not list `node`.
 
 Added:
 
