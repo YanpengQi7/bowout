@@ -47,7 +47,7 @@ git clone https://github.com/YanpengQi7/bowout && node bowout/examples/frozen-da
 
 No dependencies. Types included. Node.js 22.12 or newer, with `import` or `require()`.
 
-Versions before 0.3.0 can stay forever after the shutdown, or cut off open requests. Use 0.3.0 or later ([changelog](https://github.com/YanpengQi7/bowout/blob/main/CHANGELOG.md)).
+Versions before 0.4.1 can stay forever after the shutdown, and those before 0.3.0 can also cut off open requests. Use 0.4.1 or later ([changelog](https://github.com/YanpengQi7/bowout/blob/main/CHANGELOG.md)).
 
 [Recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md) for Express, Fastify, NestJS, Next.js, WebSockets, BullMQ workers and Kubernetes. CI runs their code.
 
