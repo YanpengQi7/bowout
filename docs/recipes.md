@@ -176,22 +176,22 @@ The error is printed and the exit code is 1. After an uncaught error the state o
 
 ## Next.js
 
-For a standalone build (`output: "standalone"`). Its `server.js` does not hand out the HTTP server, so take it from the first request. Put this in `instrumentation.js`:
+For a standalone build (`output: "standalone"`). Its `server.js` does not hand out the HTTP server, so look for it at the shutdown. Put this in `instrumentation.js`:
 
 ```js
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { subscribe } = await import("node:diagnostics_channel");
+  const { Server } = await import("node:http");
   const { bowout } = await import("bowout");
 
-  const servers = new Set();
-  subscribe("http.server.request.start", ({ server }) => servers.add(server));
-
   bowout()
-    .step("finish requests", () => Promise.all([...servers].map(server => new Promise(resolve => server.close(resolve)))))
+    // An internal function of Node.js, because Next.js offers no other way to its server.
+    .step("finish requests", () => process._getActiveHandles().filter(h => h instanceof Server).map(server => server.close()))
     .step("close database", () => console.log("your code here"));
 }
 ```
+
+An earlier version of this recipe took the server from the first request. Do not use it: Next.js can get that request before it runs this file, and a shutdown then cuts it off.
 
 Start it with `NEXT_MANUAL_SIG_HANDLE=true node server.js`. Without that variable Next.js handles the signal too, and ends the process when it is done.
 

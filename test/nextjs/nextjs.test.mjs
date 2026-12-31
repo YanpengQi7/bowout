@@ -9,8 +9,10 @@ import { before, describe, it } from "node:test";
 const here = import.meta.dirname;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-/** Starts the server, sends one slow request, then SIGTERM. */
-async function run({ manual, path = "/slow" }) {
+const connects = port => new Promise(r => { const s = net.connect(port, "127.0.0.1", () => { s.destroy(); r(true); }).on("error", () => r(false)); });
+
+/** Starts the server, sends one slow request, then SIGTERM. An early request comes before Next.js runs instrumentation.js. */
+async function run({ manual, path = "/slow", early = false }) {
   const probe = net.createServer().listen(0, "127.0.0.1");
   await new Promise(r => probe.once("listening", r));
   const { port } = probe.address();
@@ -20,7 +22,7 @@ async function run({ manual, path = "/slow" }) {
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", d => { output += d; });
   const ended = new Promise(r => child.once("close", (code, signal) => r({ code, signal })));
-  for (let tries = 0; !/Ready/.test(output); tries++) { if (tries > 300) assert.fail(`did not start: ${output}`); await wait(100); }
+  for (const deadline = Date.now() + 30_000; !(early ? await connects(port) : /Ready/.test(output)); await wait(early ? 1 : 100)) if (Date.now() > deadline) assert.fail(`did not start: ${output}`);
   const answer = fetch(`http://127.0.0.1:${port}${path}`).then(res => res.text());
   await wait(500);
   const started = performance.now();
@@ -40,8 +42,8 @@ describe("Next.js standalone", () => {
     execFileSync(process.execPath, [`${here}/node_modules/next/dist/bin/next`, "build"], { cwd: here, stdio: "inherit", env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" } });
   });
 
-  it("answers the open request, runs every step and exits with 0", async () => {
-    const r = await run({ manual: true });
+  for (const early of [false, true]) it(`answers the open request${early ? ", also one that came very early," : ","} runs every step and exits with 0`, async () => {
+    const r = await run({ manual: true, early });
     assert.equal(r.text, "done");
     assert.match(r.output, /✓ finish requests/);
     assert.match(r.output, /✓ close database/);
