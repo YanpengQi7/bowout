@@ -1,6 +1,6 @@
 {
   "name": "bowout",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Shut down a Node.js service step by step, on time, and see which step got stuck.",
   "keywords": ["graceful-shutdown", "graceful", "shutdown", "sigterm", "sigint", "signal", "exit", "close", "http", "express", "fastify", "nestjs", "kubernetes", "docker", "timeout", "hang", "reliability", "nodejs"],
   "license": "MIT",
