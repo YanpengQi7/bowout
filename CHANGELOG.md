@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- In a Windows console, the report showed `Γ£ô` for `✓` and `Γ£ù` for `✗`, and other text outside ASCII, such as an error message in Chinese, was unreadable too.
+
+Docs:
+
+- The README says what works on Windows, and the tests now run there too.
+
 ## 0.5.1 (December 31, 2026)
 
 Fixed:
