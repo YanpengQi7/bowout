@@ -7,13 +7,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import tls from "node:tls";
+import { fileURLToPath } from "node:url";
 
 const entry = new URL("../src/index.mjs", import.meta.url).href;
+const windows = process.platform === "win32";
+/**
+ * Sends the process a signal. On Windows, one process cannot send another a signal that it can handle, so there the service starts its
+ * own handlers when it reads the name of the signal.
+ */
+const send = (child, signal) => windows ? child.stdin.write(signal) : child.kill(signal);
+const sendItself = signal => windows ? `process.emit("${signal}", "${signal}")` : `process.kill(process.pid, "${signal}")`;
+const listen = windows ? 'process.stdin.on("data", d => process.emit(String(d), String(d)));' : "";
 
 /** Runs `code` as its own process, sends the signals once it prints "ready", and reports how it ended. */
 async function run(code, { signals = ["SIGTERM"], type = "module", onReady } = {}) {
-  const setup = type === "module" ? `import { bowout } from ${JSON.stringify(entry)};` : `const { bowout } = require(${JSON.stringify(new URL(entry).pathname)});`;
-  const child = spawn(process.execPath, [`--input-type=${type}`, "-e", `${setup}\nsetInterval(() => {}, 1000); // A service that keeps running.\nconst never = () => new Promise(() => {});\n${code}\nconsole.log("ready");`]);
+  const setup = type === "module" ? `import { bowout } from ${JSON.stringify(entry)};` : `const { bowout } = require(${JSON.stringify(fileURLToPath(entry))});`;
+  const child = spawn(process.execPath, [`--input-type=${type}`, "-e", `${setup}\n${listen}\nsetInterval(() => {}, 1000); // A service that keeps running.\nconst never = () => new Promise(() => {});\n${code}\nconsole.log("ready");`]);
   let out = "", err = "", started;
   child.stderr.on("data", d => { err += d; });
   child.stdout.on("data", async d => {
@@ -21,7 +30,7 @@ async function run(code, { signals = ["SIGTERM"], type = "module", onReady } = {
     if (started || !out.includes("ready")) return;
     started = performance.now();
     await onReady?.(out);
-    for (const signal of signals) { child.kill(signal); await new Promise(r => setTimeout(r, 150)); }
+    for (const signal of signals) { send(child, signal); await new Promise(r => setTimeout(r, 150)); }
   });
   const guard = setTimeout(() => child.kill("SIGKILL"), 10_000);
   const [exitCode, killedBy] = await new Promise(r => child.once("close", (...end) => r(end)));
@@ -407,11 +416,13 @@ describe("bowout", { concurrency: 4 }, () => {
       const server = require("net").createServer().listen({ port: 0, host: "127.0.0.1", backlog: 1 }, () => { require("fs").writeSync(1, String(server.address().port)); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); });`]);
     try {
       const port = Number(await new Promise(r => busy.stdout.once("data", r)));
+      // Windows refuses them instead, so there use an address that is kept free for documentation, where nobody answers.
+      const target = windows ? { host: "192.0.2.1", port: 80 } : { host: "127.0.0.1", port };
       const r = await run(`
         import net from "node:net";
-        const connect = () => net.connect(${port}, "127.0.0.1").on("error", () => {});
+        const connect = () => net.connect(${target.port}, "${target.host}").on("error", () => {});
         bowout({ limit: "1s" }).step("save", () => { for (let i = 0; i < 10; i++) connect(); return never(); });`);
-      assert.match(r.err, new RegExp(`✗ save  stuck, gave up after [\\d.]+s\n(    still connected to .*\n)?    still trying to reach 127\\.0\\.0\\.1:${port}\nbowout`));
+      assert.match(r.err, new RegExp(`✗ save  stuck, gave up after [\\d.]+s\n(    still connected to .*\n)?    still trying to reach ${target.host}:${target.port}\nbowout`));
     } finally {
       busy.kill("SIGKILL");
     }
@@ -423,9 +434,9 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.match(lookup.err, /gave up after [\d.]+s\n    still trying to reach db\.internal\nbowout/);
   });
 
-  it("counts the clients of a server on a Unix socket", { skip: process.platform === "win32" }, async () => {
+  it("counts the clients of a server on a Unix socket, or a named pipe on Windows", async () => {
     const folder = mkdtempSync(join(tmpdir(), "bowout-"));
-    const path = join(folder, "http.sock");
+    const path = windows ? `\\\\.\\pipe\\bowout-${process.pid}` : join(folder, "http.sock");
     try {
       const r = await run(`
         import http from "node:http";
@@ -442,7 +453,8 @@ describe("bowout", { concurrency: 4 }, () => {
   it("says in a cluster worker, too, which step did not wait for its server", async () => {
     const folder = mkdtempSync(join(tmpdir(), "bowout-")), worker = join(folder, "worker.mjs");
     writeFileSync(worker, `import { bowout } from ${JSON.stringify(entry)}; ${slowServer(3000)}
-      bowout().step("http", () => { server.close(); });`);
+      const app = bowout().step("http", () => { server.close(); });
+      process.on("message", () => app.exit());`);
     try {
       const r = await run(`
         import cluster from "node:cluster";
@@ -450,7 +462,7 @@ describe("bowout", { concurrency: 4 }, () => {
         const worker = cluster.fork();
         const { port } = await new Promise(r => worker.once("listening", r));
         fetch("http://127.0.0.1:" + port).catch(() => {});
-        setTimeout(() => worker.process.kill("SIGTERM"), 300);
+        setTimeout(() => ${windows ? 'worker.send("stop")' : 'worker.process.kill("SIGTERM")'}, 300);
         worker.once("exit", code => process.exit(code));`, { signals: [] });
       assert.match(r.err, /1 request did not get a complete answer, because the step "http"/);
       assert.equal(r.exitCode, 0);
@@ -584,11 +596,11 @@ describe("bowout", { concurrency: 4 }, () => {
 
   it("takes the same signal twice in a row as one, but still exits when it comes again later", async () => {
     // As under nodemon: the terminal sends Ctrl-C to all processes, and the parent passes it on a few milliseconds later.
-    const twice = `setTimeout(() => { process.kill(process.pid, "SIGINT"); setTimeout(() => process.kill(process.pid, "SIGINT"), 5); }, 50);`;
+    const twice = `setTimeout(() => { ${sendItself("SIGINT")}; setTimeout(() => ${sendItself("SIGINT")}, 5); }, 50);`;
     const once = await run(`bowout().step("save", async () => { await new Promise(r => setTimeout(r, 300)); console.log("saved"); }); ${twice}`, { signals: [] });
     assert.match(once.out, /saved/);
     assert.equal(once.exitCode, 0, once.err);
-    const again = await run(`bowout().step("stuck", never); ${twice} setTimeout(() => process.kill(process.pid, "SIGINT"), 600);`, { signals: [] });
+    const again = await run(`bowout().step("stuck", never); ${twice} setTimeout(() => ${sendItself("SIGINT")}, 600);`, { signals: [] });
     assert.equal(again.exitCode, 130, again.err);
   });
 
@@ -666,12 +678,12 @@ describe("bowout", { concurrency: 4 }, () => {
       fails(() => bowout({ limit: "40000m" }));
       fails(() => bowout({ log: { info() {} } }));
       fails(() => bowout({ signals: "SIGTERM" }));
-      fails(() => bowout({ signals: ["SIGTREM"] }));
+      ${windows ? "" : 'fails(() => bowout({ signals: ["SIGTREM"] }));'} // Node.js on Windows does not know all signals, so bowout accepts it there.
       fails(() => bowout({ signals: ["SIGKILL"] }));
       const app = bowout({ log: false }); // None of the above counts as set up.
       fails(() => app.step("one", () => {}, "2s"));`);
     const lines = r.out.split("\n");
-    for (const [i, part] of ["'20s' is not an options object", "null is not an options object", '"40000m" is not a time limit', '"log" must be a function', '"signals" must be a list', "'SIGTREM' is not a signal", "no process can handle SIGKILL", "'2s' is not an options object"].entries()) {
+    for (const [i, part] of ["'20s' is not an options object", "null is not an options object", '"40000m" is not a time limit', '"log" must be a function', '"signals" must be a list', ...(windows ? [] : ["'SIGTREM' is not a signal"]), "no process can handle SIGKILL", "'2s' is not an options object"].entries()) {
       assert.ok(lines[i].startsWith("TypeError: bowout: ") && lines[i].includes(part), `${lines[i]}\nexpected: ${part}`);
     }
     assert.equal(r.exitCode, 0, r.err);
