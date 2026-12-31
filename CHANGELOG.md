@@ -12,6 +12,7 @@ Fixed:
 - A limit above 24 days was over at once. It is now an error.
 - TypeScript refused `import { bowout } from "bowout"` in a CommonJS project (TS1479) with `"module": "node16"` or `"node18"`, and with every TypeScript before 5.8, although `require()` works.
 - TypeScript 6 and newer reported `Cannot find namespace 'NodeJS'` inside bowout when `types` in `tsconfig.json` did not list `node`.
+- Under `node --watch` and nodemon, a single Ctrl-C ended the process before the steps had run. Both pass the signal on, although the terminal sent it to the service already. The same signal within 0.1 seconds now counts as one.
 
 Added:
 

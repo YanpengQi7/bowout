@@ -73,7 +73,7 @@ I reported these. The projects do not use bowout.
 - **A failed or stuck step is reported, and the next one still runs.** The exit code is 0 when every step finished, and 1 when one did not.
 - **Open requests are answered, then their connections are closed** while an HTTP server closes. With `server.close()` alone, a keep-alive connection can stay open long after its last answer, and so can one that a browser or proxy opened in advance.
 - **An uncaught error during the shutdown is reported, and the remaining steps still run.** The exit code is then 1.
-- **A second signal exits at once,** so pressing Ctrl-C twice works.
+- **A second signal exits at once,** so pressing Ctrl-C twice works. The same signal within 0.1 seconds counts as one, because `node --watch` and nodemon pass on a Ctrl-C that your service got already.
 
 ## Options
 
