@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- The end of an answer could be cut off during the shutdown, when the service had not read the whole body of the request. The connection was closed right after the answer, and the system then dropped what the client had not received yet. In 0.5.0 this became more frequent.
+- 0.5.0 lost a request that a client sent during the shutdown on a connection that still waited for the answer to the one before (HTTP pipelining).
+
 ## 0.5.0 (December 31, 2026)
 
 Added:

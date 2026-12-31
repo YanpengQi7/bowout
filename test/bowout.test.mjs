@@ -282,6 +282,48 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.equal(r.exitCode, 0);
   });
 
+  it("answers a request that a client sends during the shutdown, before it has the answer to the one before", async () => {
+    let text = "";
+    const r = await run(`${slowServer(900)}
+      bowout().step("close server", () => server.close());`, {
+      onReady: async out => {
+        const client = (await connect(out)).setEncoding("utf8").on("data", d => { text += d; });
+        client.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n");
+        await new Promise(r => setTimeout(r, 200));
+        setTimeout(() => client.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), 300);
+      },
+    });
+    assert.equal(text.match(/finished/g)?.length, 2, text);
+    assert.equal(r.exitCode, 0);
+  });
+
+  it("sends the whole answer when the service did not read the body of the request", async () => {
+    // Node.js would close the connection right after the answer, and the system then resets it, because the body is still unread.
+    const size = 1_000_000, clients = 10;
+    let received;
+    const r = await run(`
+      import http from "node:http";
+      const server = http.createServer((_, res) => setTimeout(() => res.end(Buffer.alloc(${size})), 500)).listen(0, "127.0.0.1");
+      await new Promise(r => server.once("listening", r));
+      console.log("port=" + server.address().port);
+      bowout().step("close server", () => server.close());`, {
+      onReady: async out => {
+        received = Promise.all(Array.from({ length: clients }, async () => {
+          const client = await connect(out);
+          let bytes = 0;
+          client.write(`POST / HTTP/1.1\r\nHost: x\r\nContent-Length: ${size}\r\n\r\n`);
+          client.write(Buffer.alloc(size));
+          client.on("data", d => { bytes += d.length; client.pause(); setTimeout(() => client.resume(), 10); }); // A slow reader.
+          await new Promise(r => client.once("close", r));
+          return bytes;
+        }));
+        await new Promise(r => setTimeout(r, 200));
+      },
+    });
+    for (const bytes of await received) assert.ok(bytes > size, `only ${bytes} bytes arrived`);
+    assert.equal(r.exitCode, 0);
+  });
+
   it("counts the clients that keep a server open", async () => {
     const r = await run(`
       import http from "node:http";

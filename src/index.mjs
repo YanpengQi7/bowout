@@ -211,12 +211,18 @@ function releaseConnections() {
       }
     }
   };
-  subscribe("http.server.request.start", ({ server, response }) => {
+  subscribe("http.server.request.start", ({ server, socket, response }) => {
     add(server);
+    // Sent while an earlier one waits for its answer (pipelining). After "Connection: close" on that answer, this one would be lost.
+    const { _httpMessage: earlier } = socket;
+    if (earlier !== response && asked.delete(earlier)) earlier.shouldKeepAlive = true;
     if (!server.listening && !response.headersSent) response.setHeader("Connection", "close");
   });
-  subscribe("http.server.response.finish", ({ server, socket }) => {
+  subscribe("http.server.response.finish", ({ server, socket, request, response }) => {
     if (server.listening) return;
+    // After "Connection: close", Node.js closes the connection right now. If a part of the request is still unread, such as a body
+    // that the service ignores, the system then resets it, and the client loses the rest of the answer. So read that first.
+    if (!request.complete) response._last = false;
     // The client may have sent its next request already. That one gets an answer too, and the header above.
     setTimeout(() => { if (!socket._httpMessage) socket.destroySoon(); }, REUSE_MS);
   });
@@ -224,12 +230,17 @@ function releaseConnections() {
   setInterval(look, REUSE_MS);
 }
 
+/** Answers that askToLeave() changed. */
+const asked = new WeakSet();
+
 /**
  * Tells a client that waits for an answer to use another connection afterwards. Without this it sends its next request here, which
  * may take longer than the time that is left. A client that has sent that request already (pipelining) must get both answers.
  */
 function askToLeave({ _httpMessage: answer, parser }) {
-  if (answer && parser?.incoming === answer.req) answer.shouldKeepAlive = false; // Node.js then adds "Connection: close".
+  if (!answer?.shouldKeepAlive || parser?.incoming !== answer.req) return;
+  answer.shouldKeepAlive = false; // Node.js then adds "Connection: close".
+  asked.add(answer);
 }
 
 /**
