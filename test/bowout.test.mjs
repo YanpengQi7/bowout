@@ -281,6 +281,22 @@ describe("bowout", { concurrency: 4 }, () => {
     for (const r of [late, idle, waited]) { assert.doesNotMatch(r.err, /complete answer/); assert.equal(r.exitCode, 0, r.err); }
   });
 
+  it("does not take a WebSocket or a connection that a step cut off on purpose for a request without an answer", async () => {
+    // @fastify/websocket does the same with new ServerResponse() and assignSocket().
+    const socket = await run(`
+      import http from "node:http";
+      const server = http.createServer().listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
+      server.on("upgrade", (req, socket) => { new http.ServerResponse(req).assignSocket(socket); socket.write("HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\n\\r\\n"); });
+      console.log("port=" + server.address().port);
+      bowout().step("http", () => { server.close(); });`, { onReady: async out => {
+      const client = http.get({ port: port(out), host: "127.0.0.1", headers: { Connection: "Upgrade", Upgrade: "websocket" } });
+      await new Promise(r => client.once("upgrade", (_, s) => { s.on("error", () => {}); r(); }));
+    } });
+    const cut = await run(`${slowServer(3000)}
+      bowout().step("http", () => { server.close(); server.closeAllConnections(); });`, { onReady: async out => { fetch(`http://127.0.0.1:${port(out)}/`).catch(() => {}); await new Promise(r => setTimeout(r, 200)); } });
+    for (const r of [socket, cut]) { assert.match(r.err, /✓ http/); assert.doesNotMatch(r.err, /complete answer/); assert.equal(r.exitCode, 0, r.err); }
+  });
+
   it("does not wait for a server that was never started or is already closed", async () => {
     const r = await run(`
       import http from "node:http";
@@ -522,6 +538,18 @@ describe("bowout", { concurrency: 4 }, () => {
       assert.ok(lines[i].startsWith("TypeError: bowout: ") && lines[i].includes(part), `${lines[i]}\nexpected: ${part}`);
     }
     assert.equal(r.exitCode, 0, r.err);
+  });
+
+  it("accepts signals that only another system has", async () => {
+    const r = await run(`bowout({ signals: ["SIGTERM", "SIGBREAK", "SIGINFO", "SIGPWR"] }).step("only", () => {});`);
+    assert.match(r.err, /SIGTERM, closing 1 step.*\n.*✓ only/);
+    assert.equal(r.exitCode, 0, r.err);
+  });
+
+  it("leaves after a step failed with an error that throws when it is read", async () => {
+    const r = await run(`bowout().step("bad", () => { throw { get message() { throw new Error("no"); } }; }).step("last", () => {});`);
+    assert.match(r.err, /✗ bad .*failed after 0s: .*\n.*✓ last/);
+    assert.equal(r.exitCode, 1, r.err);
   });
 
   it("works with require()", async () => {

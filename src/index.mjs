@@ -13,6 +13,8 @@ const MAX_ERRORS = 100;
 const MAX_LIMIT_MS = 2 ** 31 - 1;
 /** The same signal again within this time is the same one, passed on by a parent such as nodemon or `node --watch`. */
 const SAME_SIGNAL_MS = 100;
+/** Signals that only some systems have, such as Ctrl-Break on Windows. One list has to work on all of them. */
+const ELSEWHERE = ["SIGBREAK", "SIGINFO", "SIGLOST", "SIGPOLL", "SIGPWR", "SIGSTKFLT", "SIGUNUSED"];
 let active = false;
 
 /** Turns 1500, "1500ms", "1.5s" or "1m" into milliseconds. */
@@ -32,7 +34,7 @@ function checkSignals(signals) {
   for (const signal of signals) {
     if (signal === "SIGKILL" || signal === "SIGSTOP") throw new TypeError(`bowout: no process can handle ${signal}. Use SIGTERM.`);
     // Windows does not know all signals, and a service may name one that it only gets elsewhere.
-    if (!(signal in constants.signals) && process.platform !== "win32") throw new TypeError(`bowout: ${text(signal)} is not a signal. Use names such as "SIGTERM".`);
+    if (!(signal in constants.signals) && !ELSEWHERE.includes(signal) && process.platform !== "win32") throw new TypeError(`bowout: ${text(signal)} is not a signal. Use names such as "SIGTERM".`);
   }
 }
 
@@ -247,8 +249,8 @@ function clientsOf(server) {
   return new Set([...listed, ...handles().filter(h => h.server === server)]);
 }
 
-/** How many requests this server still works on. */
-const unanswered = server => [...clientsOf(server)].filter(s => s._httpMessage && !s._httpMessage.writableFinished).length;
+/** How many requests this server still works on. @fastify/websocket also gives every WebSocket an answer, which it never sends. */
+const unanswered = server => [...clientsOf(server)].filter(({ destroyed, _httpMessage: answer }) => !destroyed && answer && !answer.writableFinished && !answer.req?.upgrade).length;
 
 /** Internal to Node.js, so everything that uses it must also work when this is empty. */
 const handles = () => (process._getActiveHandles?.() ?? []).filter(h => !h.destroyed);
@@ -263,7 +265,7 @@ function openConnections() {
 function describe({ step, status, ms, error, connections, clients }, width) {
   const name = step.padEnd(width);
   if (status === "done") return `  ✓ ${name}  ${seconds(ms)}`;
-  if (status === "failed") return `  ✗ ${name}  failed after ${seconds(ms)}: ${why(error)}`;
+  if (status === "failed") return `  ✗ ${name}  failed after ${seconds(ms)}: ${reason(error)}`;
   const lines = [`  ✗ ${name}  stuck, gave up after ${seconds(ms)}`];
   if (connections.length) lines.push(`    still connected to ${connections.join(", ")}`);
   if (clients) lines.push(`    ${count(clients, "client")} still connected`);
@@ -281,6 +283,11 @@ function why(error, depth = 0) {
   const behind = reasons.map(e => why(e, depth + 1)).join("; ");
   if (!error.message) return behind || String(error.code ?? error.name);
   return behind && !error.message.includes(behind) ? `${error.message} (${behind})` : error.message;
+}
+
+/** An error can throw when it is read. That must not end the shutdown halfway. */
+function reason(error) {
+  try { return why(error); } catch { return text(error); }
 }
 
 /** Never throws, whatever the value is. */
