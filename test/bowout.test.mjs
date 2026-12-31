@@ -342,13 +342,13 @@ describe("bowout", { concurrency: 4 }, () => {
   it("reports the reasons behind an error that does not say them itself", async () => {
     const r = await run(`
       import net from "node:net";
-      const lookup = (host, options, done) => done(null, [{ address: "127.0.0.1", family: 4 }, { address: "127.0.0.2", family: 4 }]);
+      const lookup = (host, options, done) => done(null, [{ address: "127.0.0.1", family: 4 }, { address: "::1", family: 6 }]);
       bowout()
         .step("two addresses", () => new Promise((_, reject) => net.connect({ host: "localhost", port: 1, lookup }).on("error", reject)))
         .step("fetch", () => fetch("http://127.0.0.1:" + 2))
         .step("no message", () => { throw Object.assign(new Error(), { code: "EPIPE" }); })
         .step("own cause", () => { const e = new Error("loop"); e.cause = e; throw e; });`);
-    assert.match(r.err, /✗ two addresses  failed after [\d.]+s: connect ECONNREFUSED 127\.0\.0\.1:1; connect ECONNREFUSED 127\.0\.0\.2:1\n/);
+    assert.match(r.err, /✗ two addresses  failed after [\d.]+s: connect ECONNREFUSED 127\.0\.0\.1:1; connect ECONNREFUSED ::1:1\n/);
     assert.match(r.err, /✗ fetch          failed after [\d.]+s: fetch failed \(connect ECONNREFUSED 127\.0\.0\.1:2\)\n/);
     assert.match(r.err, /✗ no message     failed after [\d.]+s: EPIPE\n/);
     assert.match(r.err, /✗ own cause      failed after [\d.]+s: loop\n/);
