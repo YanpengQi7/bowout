@@ -383,7 +383,8 @@ describe("bowout", { concurrency: 4 }, () => {
         .step("fetch", () => fetch("http://127.0.0.1:" + 2))
         .step("no message", () => { throw Object.assign(new Error(), { code: "EPIPE" }); })
         .step("own cause", () => { const e = new Error("loop"); e.cause = e; throw e; });`);
-    assert.match(r.err, /✗ two addresses  failed after [\d.]+s: connect ECONNREFUSED 127\.0\.0\.1:1; connect ECONNREFUSED ::1:1\n/);
+    // Without IPv6 the second reason has another code, such as EAFNOSUPPORT or EADDRNOTAVAIL.
+    assert.match(r.err, /✗ two addresses  failed after [\d.]+s: connect ECONNREFUSED 127\.0\.0\.1:1; connect E[A-Z]+ ::1:1.*\n/);
     assert.match(r.err, /✗ fetch          failed after [\d.]+s: fetch failed \(connect ECONNREFUSED 127\.0\.0\.1:2\)\n/);
     assert.match(r.err, /✗ no message     failed after [\d.]+s: EPIPE\n/);
     assert.match(r.err, /✗ own cause      failed after [\d.]+s: loop\n/);
