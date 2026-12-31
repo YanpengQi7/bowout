@@ -186,7 +186,7 @@ lifecycle:
       seconds: 5
 ```
 
-- The signal must reach Node.js. In a Dockerfile write `CMD ["node", "server.js"]`, not `CMD node server.js`, which starts a shell first.
+- The signal must reach Node.js. In a Dockerfile write `CMD ["node", "server.js"]`, not `CMD node server.js` or `CMD ["npm", "start"]`. Both start a shell first, and the one in Debian images such as `node:24-slim` does not pass the signal on: requests are cut off, and there is no report.
 
 ## Uncaught errors
 

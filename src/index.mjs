@@ -43,7 +43,7 @@ export function bowout(options = {}) {
   const { limit = "8s", signals = ["SIGTERM", "SIGINT"], uncaught = false, log = printLine } = options;
   const totalMs = parseLimit(limit);
   checkSignals(signals);
-  if (log && typeof log !== "function") throw new TypeError('bowout: "log" must be a function, such as (line, entry) => logger.info(entry), or false.');
+  if (log && typeof log !== "function") throw new TypeError('bowout: "log" must be a function, such as (line, entry) => logger.info(entry, line), or false.');
   if (active) throw new Error("bowout: already set up in this process. Add your steps to the first one.");
   active = true;
 

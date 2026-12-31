@@ -82,9 +82,11 @@ bowout({
   limit: "8s",                       // for all steps together
   signals: ["SIGTERM", "SIGINT"],
   uncaught: false,                   // true: also shut down after an uncaught error
-  log: (line, entry) => logger.info(entry), // or false
+  log: (line, entry) => logger.info(entry, line), // or false
 });
 ```
+
+This `log` is for pino. Pass the `line` too: a JSON logger writes the error in `entry` as `{}`, and the reason is then only in the line.
 
 The default limit is 8 seconds because `docker stop` kills the process after 10. Kubernetes waits 30 seconds by default, so you can use more there. Keep it below what your platform allows.
 
@@ -94,6 +96,7 @@ The default limit is 8 seconds because `docker stop` kills the process after 10.
 
 ## Limits
 
+- The signal must reach Node.js. In a container, start it with `CMD ["node", "server.js"]`. With `npm start` or a shell in between, it may never arrive ([details](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md#kubernetes)).
 - Code that blocks the event loop, such as an endless `while` loop, also blocks bowout. Only the platform can stop that.
 - An uncaught error before the shutdown still ends the process at once, unless you set `uncaught: true`. A crash of Node.js itself, such as running out of memory, always does.
 - WebSocket connections, event streams (SSE), and on Node.js 22 also HTTP/2 connections, stay open until you close them. The [recipes](https://github.com/YanpengQi7/bowout/blob/main/docs/recipes.md#websockets) show how.
