@@ -29,6 +29,7 @@ async function inConsole(event, signals) {
     const read = path => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
     const done = () => /exit/.test(read(log)) && (event !== "ctrl-c" || read(screen).endsWith("end\n"));
     for (let i = 0; i < 300 && !done(); i++) await wait(100);
+    console.error("DEBUG", event, JSON.stringify([read(log), read(log + ".trace"), read(log + ".err")]));
     return { log: read(log), screen: read(screen) };
   } finally {
     rmSync(folder, { recursive: true, maxRetries: 20, retryDelay: 200 });

@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, platform-check]
+    branches: [main]
   pull_request:
 permissions:
   contents: read
