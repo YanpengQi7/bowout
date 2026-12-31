@@ -262,6 +262,25 @@ describe("bowout", { concurrency: 4 }, () => {
     assert.match(r.err, /✗ server  stuck, gave up after [\d.]+s\n    1 client still connected/);
   });
 
+  it("says which step did not wait for its server, but only if that cut off a request", async () => {
+    const ask = async out => { fetch(`http://127.0.0.1:${port(out)}/`).catch(() => {}); await new Promise(r => setTimeout(r, 200)); };
+    const warning = /bowout: 1 request did not get a complete answer, because the step "http" did not wait for its server\./;
+    const lost = await run(`${slowServer(3000)}
+      bowout().step("http", async () => { await server.close(); }).step("last", () => {});`, { onReady: ask });
+    assert.match(lost.err, warning);
+    assert.match(lost.err, /✓ http/);
+    assert.equal(lost.exitCode, 0);
+    // The request is answered while a later step runs.
+    const late = await run(`${slowServer(500)}
+      bowout().step("http", () => { server.close(); }).step("last", () => new Promise(r => setTimeout(r, 1000)));`, { onReady: ask });
+    // Nobody has a request open.
+    const idle = await run(`${slowServer(0)}
+      bowout().step("http", () => { server.close(); });`, { onReady: ask });
+    const waited = await run(`${slowServer(500)}
+      bowout().step("http", () => server.close());`, { onReady: ask });
+    for (const r of [late, idle, waited]) { assert.doesNotMatch(r.err, /complete answer/); assert.equal(r.exitCode, 0, r.err); }
+  });
+
   it("does not wait for a server that was never started or is already closed", async () => {
     const r = await run(`
       import http from "node:http";

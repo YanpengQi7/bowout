@@ -68,7 +68,7 @@ I reported these. The projects do not use bowout.
 
 ## How it works
 
-- **Steps run in order.** A step is finished when its promise settles. A step that returns an `http`, `https` or `net` server, or a list of them, is finished when they have closed. A step that returns nothing is finished at once, so write `() => server.close()`, not `() => { server.close(); }`.
+- **Steps run in order.** A step is finished when its promise settles. A step that returns an `http`, `https` or `net` server, or a list of them, is finished when they have closed. A step that returns nothing is finished at once, so write `() => server.close()`, not `() => { server.close(); }`. If that cuts off a request, the report says so and names the step.
 - **A step may use all the time that is left, except a tenth of the total for each step after it.** So a slow request has time to finish, and a stuck step cannot take the turn of the others. With more than ten steps, each gets an equal share.
 - **A failed or stuck step is reported, and the next one still runs.** The exit code is 0 when every step finished, and 1 when one did not.
 - **Open requests are answered, then their connections are closed** while an HTTP server closes. With `server.close()` alone, a keep-alive connection can stay open long after its last answer, and so can one that a browser or proxy opened in advance.

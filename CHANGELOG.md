@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The report says when requests are cut off because a step closed an HTTP server without waiting for it, as in `() => { server.close(); }`. Until now, every step had a ✓. The exit code is still 0. Loggers get an entry with the type `unanswered`.
+
 ## 0.3.0 (December 31, 2026)
 
 Fixed:

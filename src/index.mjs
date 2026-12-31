@@ -84,14 +84,22 @@ export function bowout(options = {}) {
 
     releaseConnections();
     let unfinished = 0;
+    const closedBy = new Map();
     for (const [i, step] of steps.entries()) {
       // A step may use the time that is left, except a tenth of the total for each step after it. So a slow request has time
       // to finish, and a stuck step cannot take the turn of the later ones. With more than ten steps, each gets an equal share.
       const later = steps.length - i - 1;
       const reserve = Math.min(totalMs / 10, left() / (later + 1));
+      const listening = handles().filter(h => h instanceof Server && h.listening);
       const entry = await run(step, Math.min(step.limitMs ?? left() - later * reserve, left()));
       if (entry.status !== "done") unfinished++;
+      else for (const server of listening) if (!server.listening) closedBy.set(server, step.name);
       say(describe(entry, width), entry);
+    }
+    // Later steps may have given these requests the time they needed, so look only now.
+    for (const [server, step] of closedBy) {
+      const requests = unanswered(server);
+      if (requests) say(`bowout: ${count(requests, "request")} did not get a complete answer, because the step "${step}" did not wait for its server. Return server.close() from the step.`, { type: "unanswered", step, requests });
     }
 
     const ms = Math.round(performance.now() - started);
@@ -238,6 +246,9 @@ function clientsOf(server) {
   const listed = connectionList(server)?.all?.().map(c => c.socket).filter(Boolean) ?? [];
   return new Set([...listed, ...handles().filter(h => h.server === server)]);
 }
+
+/** How many requests this server still works on. */
+const unanswered = server => [...clientsOf(server)].filter(s => s._httpMessage && !s._httpMessage.writableFinished).length;
 
 /** Internal to Node.js, so everything that uses it must also work when this is empty. */
 const handles = () => (process._getActiveHandles?.() ?? []).filter(h => !h.destroyed);

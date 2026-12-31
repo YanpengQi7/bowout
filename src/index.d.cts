@@ -20,6 +20,8 @@ export type Entry =
     }
   /** An error that nothing caught, or that was given to `exit()`. The shutdown goes on. */
   | { type: "error"; error: unknown }
+  /** A step closed an HTTP server without waiting for it, and the process leaves before these requests are answered. */
+  | { type: "unanswered"; step: string; requests: number }
   | { type: "end"; ms: number; unfinished: number; exitCode: number }
   | { type: "forced"; signal: NodeJS.Signals };
 
