@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (December 30, 2026)
+## 0.4.0 (December 31, 2026)
 
 - The report says when requests are cut off because a step closed an HTTP server without waiting for it, as in `() => { server.close(); }`. Until now, every step had a ✓. The exit code is still 0. Loggers get an entry with the type `unanswered`.
 - Fixed the [recipe for Next.js](docs/recipes.md#nextjs). It could cut off the first request, if that came before Next.js had run `instrumentation.js`. If you copied it, please copy it again. It needs version 0.3.0 or later.
