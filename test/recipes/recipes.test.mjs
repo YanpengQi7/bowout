@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import http2 from "node:http2";
 import net from "node:net";
 import { after, before, describe, it } from "node:test";
@@ -104,6 +105,18 @@ describe("recipes", () => {
       if (name !== "Kubernetes") assert.ok(Number(/exiting after ([\d.]+)s/.exec(app.err)[1]) < 3, app.err);
     });
   }
+
+  it("Fastify: answers a request that arrives on an open connection just after the signal", async () => {
+    const app = await start("Fastify");
+    await listening(app);
+    const agent = new http.Agent({ keepAlive: true });
+    const get = () => new Promise((resolve, reject) => http.get({ host: "127.0.0.1", port: app.port, agent }, res => resolve(res.resume().statusCode)).on("error", reject));
+    assert.equal(await get(), 200);
+    app.child.kill("SIGTERM");
+    await new Promise(r => app.child.stderr.once("data", r)); // It is closing now.
+    assert.equal(await get(), 200);
+    assert.equal((await finish(app)).code, 0, app.err);
+  });
 
   it("Event streams: answers the open request and ends the stream, then exits with 0", async () => {
     const app = await start("Event streams");

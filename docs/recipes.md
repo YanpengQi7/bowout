@@ -35,7 +35,7 @@ bowout()
 import Fastify from "fastify";
 import { bowout } from "bowout";
 
-const app = Fastify();
+const app = Fastify({ return503OnClosing: false });
 app.get("/", async () => {
   await new Promise(resolve => setTimeout(resolve, 1000));
   return "done";
@@ -45,6 +45,8 @@ await app.listen({ port: process.env.PORT, host: "0.0.0.0" });
 bowout()
   .step("close Fastify", () => app.close());
 ```
+
+With `return503OnClosing: false`, Fastify still answers a request that arrives on an open connection just after the signal. By default it answers it with a 503 error.
 
 Set `host`. Without it Fastify listens on `localhost` only, which nothing outside a container can reach.
 
