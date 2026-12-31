@@ -7,13 +7,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import tls from "node:tls";
+import { fileURLToPath } from "node:url";
 
 const entry = new URL("../src/index.mjs", import.meta.url).href;
+const windows = process.platform === "win32";
+/**
+ * Sends the process a signal. On Windows, one process cannot send another a signal that it can handle, so there the service starts its
+ * own handlers when it reads the name of the signal.
+ */
+const send = (child, signal) => windows ? child.stdin.write(signal) : child.kill(signal);
+const listen = windows ? 'process.stdin.on("data", d => process.emit(String(d), String(d)));' : "";
 
 /** Runs `code` as its own process, sends the signals once it prints "ready", and reports how it ended. */
 async function run(code, { signals = ["SIGTERM"], type = "module", onReady } = {}) {
-  const setup = type === "module" ? `import { bowout } from ${JSON.stringify(entry)};` : `const { bowout } = require(${JSON.stringify(new URL(entry).pathname)});`;
-  const child = spawn(process.execPath, [`--input-type=${type}`, "-e", `${setup}\nsetInterval(() => {}, 1000); // A service that keeps running.\nconst never = () => new Promise(() => {});\n${code}\nconsole.log("ready");`]);
+  const setup = type === "module" ? `import { bowout } from ${JSON.stringify(entry)};` : `const { bowout } = require(${JSON.stringify(fileURLToPath(entry))});`;
+  const child = spawn(process.execPath, [`--input-type=${type}`, "-e", `${setup}\n${listen}\nsetInterval(() => {}, 1000); // A service that keeps running.\nconst never = () => new Promise(() => {});\n${code}\nconsole.log("ready");`]);
   let out = "", err = "", started;
   child.stderr.on("data", d => { err += d; });
   child.stdout.on("data", async d => {
@@ -21,7 +29,7 @@ async function run(code, { signals = ["SIGTERM"], type = "module", onReady } = {
     if (started || !out.includes("ready")) return;
     started = performance.now();
     await onReady?.(out);
-    for (const signal of signals) { child.kill(signal); await new Promise(r => setTimeout(r, 150)); }
+    for (const signal of signals) { send(child, signal); await new Promise(r => setTimeout(r, 150)); }
   });
   const guard = setTimeout(() => child.kill("SIGKILL"), 10_000);
   const [exitCode, killedBy] = await new Promise(r => child.once("close", (...end) => r(end)));
