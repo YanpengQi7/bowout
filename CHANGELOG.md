@@ -8,6 +8,8 @@ Fixed:
 - The rest of the report was lost when the pipe behind stderr was full, for example after the service logged a lot at once. bowout now waits up to one second for the reader.
 - A failed step could be reported without a reason (`failed after 0s: `) when a connection to `localhost` was refused, and as only `fetch failed`. The report now adds the reasons behind the error.
 - A step that returned several servers, as in `Promise.all([api.close(), admin.close()])`, was reported as finished at once, and the process left while requests were still open. bowout now waits for all of them.
+- Wrong options were ignored without a word, and are now an error at the start: a `log` that is not a function, such as `log: logger` (nothing was printed), `signals: "SIGTERM"` or a misspelled signal (the steps never ran), and `.step(name, close, "2s")` or `bowout("20s")` (the limit was not used).
+- A limit above 24 days was over at once. It is now an error.
 
 Added:
 
