@@ -6,6 +6,7 @@ CI runs every JavaScript block on this page as it is written. A client sends a r
 - [Fastify](#fastify)
 - [NestJS](#nestjs)
 - [WebSockets](#websockets)
+- [Event streams](#event-streams)
 - [HTTP/2](#http2)
 - [BullMQ worker](#bullmq-worker)
 - [Kubernetes](#kubernetes)
@@ -84,7 +85,34 @@ bowout()
 
 If you forget it, the report says `1 client still connected`.
 
-The same goes for event streams (SSE), whose answers never end by themselves. Keep the open responses in a `Set`, and call `res.end()` on each in the step before.
+Event streams have the same problem, and their own recipe below.
+
+## Event streams
+
+The answer of an event stream (SSE) never ends by itself, so `server.close()` waits for it until the time is over. End the streams yourself:
+
+```js
+import http from "node:http";
+import { bowout } from "bowout";
+
+const streams = new Set();
+const server = http.createServer((req, res) => {
+  if (req.url !== "/events") return setTimeout(() => res.end("done"), 1000);
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  res.write("data: hello\n\n");
+  streams.add(res);
+  res.once("close", () => streams.delete(res));
+}).listen(process.env.PORT);
+
+bowout()
+  .step("finish requests", () => {
+    server.close();
+    for (const res of streams) res.end();
+    return server;
+  });
+```
+
+Close the server first. An `EventSource` in a browser connects again when its stream ends, and should then reach another process.
 
 ## HTTP/2
 

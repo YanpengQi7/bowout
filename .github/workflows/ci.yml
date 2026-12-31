@@ -31,14 +31,18 @@ jobs:
       - run: npm install --prefix test/services
       - run: npm run test:services
   recipes:
-    name: Express, Fastify, NestJS, BullMQ
+    name: Express, Fastify, NestJS, BullMQ (Node.js ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: ${{ matrix.node }}
       - run: npm install --prefix test/recipes
       - run: npm run test:recipes
   nextjs:

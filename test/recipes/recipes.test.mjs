@@ -105,6 +105,20 @@ describe("recipes", () => {
     });
   }
 
+  it("Event streams: answers the open request and ends the stream, then exits with 0", async () => {
+    const app = await start("Event streams");
+    await listening(app);
+    const stream = await fetch(`http://127.0.0.1:${app.port}/events`);
+    const events = stream.text(); // Rejects if the connection is cut off instead.
+    const answer = fetch(`http://127.0.0.1:${app.port}/`).then(res => res.text());
+    await wait(300);
+    app.child.kill("SIGTERM");
+    assert.equal(await events, "data: hello\n\n");
+    assert.equal(await answer, "done");
+    assert.equal((await finish(app)).code, 0, app.err);
+    assert.ok(Number(/exiting after ([\d.]+)s/.exec(app.err)[1]) < 3, app.err);
+  });
+
   it("HTTP/2: answers the open request, then exits with 0 although the client stays connected", async () => {
     const app = await start("HTTP/2");
     await listening(app);
