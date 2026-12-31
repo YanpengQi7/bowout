@@ -9,7 +9,7 @@
   "homepage": "https://yanpengqi7.github.io/bowout/",
   "bugs": "https://github.com/YanpengQi7/bowout/issues",
   "type": "module",
-  "exports": { ".": { "types": "./src/index.d.ts", "default": "./src/index.mjs" } },
+  "exports": { ".": { "require": { "types": "./src/index.d.cts", "default": "./src/index.mjs" }, "types": "./src/index.d.ts", "default": "./src/index.mjs" } },
   "types": "./src/index.d.ts",
   "files": ["src"],
   "sideEffects": false,
