@@ -4,7 +4,7 @@
 
 Fixed:
 
-- The end of an answer could be cut off during the shutdown, when the service had not read the whole body of the request. The connection was closed right after the answer, and the system then dropped what the client had not received yet. In 0.5.0 this became more frequent.
+- The end of an answer could be cut off during the shutdown, when the service had not read the whole body of the request. The connection was closed right after the answer, and the system then dropped what the client had not received yet. Before 0.5.0, this happened only to requests that arrived after the signal.
 - 0.5.0 lost a request that a client sent during the shutdown on a connection that still waited for the answer to the one before (HTTP pipelining).
 - The [recipe for HTTP/2](docs/recipes.md#http2) said that `() => server.close()` is enough on Node.js 24. It is not: `close()` of an HTTP/2 server returns nothing there, so bowout did not wait, and open requests were cut off. Return the server, as the code of the recipe does.
 
