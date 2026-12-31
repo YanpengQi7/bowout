@@ -140,7 +140,7 @@ bowout()
   });
 ```
 
-`session.close()` answers the open requests first. Node.js 24 does this by itself, so there `() => server.close()` is enough.
+`session.close()` answers the open requests first. Node.js 24 does this by itself, but there `server.close()` returns nothing. So always `return server`: with `() => server.close()` the step is finished at once, and the open requests are cut off.
 
 ## BullMQ worker
 
